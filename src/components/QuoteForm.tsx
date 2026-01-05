@@ -1077,28 +1077,28 @@ export function QuoteForm() {
                   Margin %
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
-                  Margin £
+                  Margin {sellCurrencySymbol}
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '60px', minWidth: '60px' }}>
                   GPA %
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
-                  GPA £
+                  GPA {sellCurrencySymbol}
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
-                  Profit £
+                  Profit {sellCurrencySymbol}
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '75px', minWidth: '75px' }}>
                   True %
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
-                  Net Cost £
+                  Net Cost {sellCurrencySymbol}
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Delivery
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
-                  Delivery £
+                  Delivery {sellCurrencySymbol}
                 </th>
                 {/* Client-facing columns */}
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '90px', minWidth: '90px' }}>
