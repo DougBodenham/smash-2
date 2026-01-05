@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { pdf } from '@react-pdf/renderer';
-import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency, SellingCurrency, TFPSubsidiary } from '@/types/quote';
+import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency, SellingCurrency, TFPSubsidiary, OpsAdminPercent } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
 import { PRODUCT_CATEGORIES } from '@/config/categories';
 import Image from 'next/image';
@@ -37,6 +37,7 @@ const emptyLineItem = (): LineItemRow => ({
   discount: 0,
   margin: 0,
   gpa: 0,
+  opsAdminPercent: 4,
   purchasingCurrency: 'GBP',
   exchangeRate: 1,
   supplierDeliveryCost: 0,
@@ -64,6 +65,13 @@ const SELLING_CURRENCY_OPTIONS: { value: SellingCurrency; label: string; symbol:
   { value: 'USD', label: 'USD', symbol: '$' },
   { value: 'EUR', label: 'EUR', symbol: '€' },
   { value: 'INR', label: 'INR', symbol: '₹' },
+];
+
+// Ops Admin Cost % options
+const OPS_ADMIN_OPTIONS: { value: OpsAdminPercent; label: string; description: string }[] = [
+  { value: 4, label: '4%', description: 'Via warehouse' },
+  { value: 2, label: '2%', description: 'Direct to site' },
+  { value: 0, label: '0%', description: 'Non-product' },
 ];
 
 // Fetch exchange rate from frankfurter.app API (from purchasing to selling currency)
@@ -733,13 +741,18 @@ export function QuoteForm() {
       return sum + (itemNetCostSelling * (item.gpa / 100));
     }, 0);
 
+    // Total Ops Admin Cost: Unit Price × Quantity × (Ops % / 100)
+    const totalOpsAdmin = lineItems.reduce((sum, item) => {
+      return sum + (item.unitPrice * item.quantity * (item.opsAdminPercent / 100));
+    }, 0);
+
     // Total True Profit (margin + GPA) in selling currency
     const totalTrueProfit = totalMargin + totalGPA;
 
     // True Margin % (including GPA)
     const trueMarginPercent = totalRevenue > 0 ? (totalTrueProfit / totalRevenue) * 100 : 0;
 
-    return { totalRevenue, totalCost, totalMargin, overallMarginPercent, totalGPA, totalTrueProfit, trueMarginPercent };
+    return { totalRevenue, totalCost, totalMargin, overallMarginPercent, totalGPA, totalOpsAdmin, totalTrueProfit, trueMarginPercent };
   };
 
   const generatePDF = async () => {
@@ -957,6 +970,10 @@ export function QuoteForm() {
             <span className="text-lg font-semibold" style={{ color: '#7c3aed' }}>{sellCurrencySymbol}{summaryFinancials.totalGPA.toFixed(2)}</span>
           </div>
           <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Ops Admin</span>
+            <span className="text-lg font-semibold" style={{ color: '#ea580c' }}>{sellCurrencySymbol}{summaryFinancials.totalOpsAdmin.toFixed(2)}</span>
+          </div>
+          <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>True Profit</span>
             <span className="text-lg font-semibold" style={{ color: summaryFinancials.totalTrueProfit >= 0 ? '#166534' : '#dc2626' }}>
               {sellCurrencySymbol}{summaryFinancials.totalTrueProfit.toFixed(2)}
@@ -1029,7 +1046,7 @@ export function QuoteForm() {
               {/* Column group headers */}
               <tr>
                 <th colSpan={8} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
-                <th colSpan={14} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
+                <th colSpan={16} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
                 <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
@@ -1058,8 +1075,8 @@ export function QuoteForm() {
                   Category
                 </th>
                 {/* Internal pricing columns */}
-                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '80px', minWidth: '80px' }}>
-                  Purchase Ccy
+                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '95px', minWidth: '95px' }}>
+                  Purchase Currency
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   List Price
@@ -1084,6 +1101,12 @@ export function QuoteForm() {
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
                   GPA {sellCurrencySymbol}
+                </th>
+                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '80px', minWidth: '80px' }} title="4% = Via warehouse, 2% = Direct to site, 0% = Non-product">
+                  Ops %
+                </th>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
+                  Ops {sellCurrencySymbol}
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Profit {sellCurrencySymbol}
@@ -1141,7 +1164,7 @@ export function QuoteForm() {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={23} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={25} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -1173,7 +1196,7 @@ export function QuoteForm() {
                           </button>
                         </div>
                       </td>
-                      <td colSpan={24} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                      <td colSpan={26} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -1368,6 +1391,22 @@ export function QuoteForm() {
                     </td>
                     {/* GPA (in selling currency) */}
                     <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{gpaAmount.toFixed(2)}</td>
+                    {/* Ops Admin % */}
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
+                      <select
+                        value={item.opsAdminPercent}
+                        onChange={(e) => updateRow(item.id, 'opsAdminPercent', parseInt(e.target.value) as OpsAdminPercent)}
+                        className="w-full px-1 py-2 border border-amber-200 rounded-md text-sm bg-white transition-colors"
+                        style={{ cursor: 'pointer' }}
+                        title={OPS_ADMIN_OPTIONS.find(o => o.value === item.opsAdminPercent)?.description || ''}
+                      >
+                        {OPS_ADMIN_OPTIONS.map(opt => (
+                          <option key={opt.value} value={opt.value} title={opt.description}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </td>
+                    {/* Ops Admin Cost (in selling currency): Unit Price × Quantity × (Ops % / 100) */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{(item.unitPrice * item.quantity * (item.opsAdminPercent / 100)).toFixed(2)}</td>
                     {/* Total Profit (in selling currency) */}
                     <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: '#fefce8', color: totalProfit >= 0 ? '#166534' : '#dc2626' }}>{sellingCurrencySymbol}{totalProfit.toFixed(2)}</td>
                     {/* True Margin % */}

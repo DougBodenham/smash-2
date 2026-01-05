@@ -17,6 +17,7 @@ export interface SubheadingRow {
 export type PurchasingCurrency = 'GBP' | 'USD' | 'EUR' | 'INR';
 export type SellingCurrency = 'GBP' | 'USD' | 'EUR' | 'INR';
 export type TFPSubsidiary = 'TFP Limited' | 'TFP BV' | 'TFP LLC' | 'TFP India';
+export type OpsAdminPercent = 4 | 2 | 0;
 
 export interface LineItemRow {
   id: string;
@@ -36,9 +37,10 @@ export interface LineItemRow {
   discount: number;            // Trade discount percentage
   margin: number;              // TFP margin percentage
   gpa: number;                 // GPA (Global Partner Aggregate) rebate percentage
+  opsAdminPercent: OpsAdminPercent; // Ops admin cost %: 4=warehouse, 2=direct, 0=non-product
   // Multi-currency purchasing fields
   purchasingCurrency: PurchasingCurrency;
-  exchangeRate: number;        // Rate to convert to GBP
+  exchangeRate: number;        // Rate to convert to selling currency
   supplierDeliveryCost: number; // In purchasing currency
 }
 
