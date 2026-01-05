@@ -60,23 +60,31 @@ const fetchExchangeRate = async (from: PurchasingCurrency): Promise<number> => {
 };
 
 // Calculate derived pricing values
+// Net Price = List Price after discount (in purchasing currency)
 const calculateNetPrice = (listPrice: number, discount: number): number => {
   return listPrice * (1 - discount / 100);
 };
 
-// Margin formula: Unit Price = Net Price ÷ (1 - Margin/100)
-// Margin represents profit as a percentage of the selling price
-const calculateUnitPrice = (listPrice: number, discount: number, margin: number): number => {
+// Net Cost (£) = Net Price × Exchange Rate (single unit cost in GBP)
+const calculateNetCostGBP = (listPrice: number, discount: number, exchangeRate: number): number => {
   const netPrice = calculateNetPrice(listPrice, discount);
-  if (margin >= 100) return netPrice; // Prevent division by zero
-  return netPrice / (1 - margin / 100);
+  return netPrice * exchangeRate;
 };
 
-const calculateMarginAmount = (netPrice: number, unitPrice: number): number => {
-  return unitPrice - netPrice;
+// Margin formula: Unit Price = Net Cost (£) ÷ (1 - Margin/100)
+// Margin is applied to the GBP cost, not the foreign currency amount
+const calculateUnitPrice = (listPrice: number, discount: number, margin: number, exchangeRate: number): number => {
+  const netCostGBP = calculateNetCostGBP(listPrice, discount, exchangeRate);
+  if (margin >= 100) return netCostGBP; // Prevent division by zero
+  return netCostGBP / (1 - margin / 100);
 };
 
-// Calculate total net cost in GBP
+// Margin £ = Unit Price - Net Cost (£)
+const calculateMarginAmount = (netCostGBP: number, unitPrice: number): number => {
+  return unitPrice - netCostGBP;
+};
+
+// Calculate total net cost in GBP (for multiple units)
 const calculateTotalNetCostGBP = (netPrice: number, quantity: number, exchangeRate: number): number => {
   return netPrice * quantity * exchangeRate;
 };
@@ -403,12 +411,13 @@ export function QuoteForm() {
         if (row.type === 'lineItem') {
           const updatedItem = { ...row, [field]: value } as LineItemRow;
 
-          // Auto-calculate unitPrice when pricing fields change
-          if (field === 'listPrice' || field === 'discount' || field === 'margin') {
+          // Auto-calculate unitPrice when pricing fields change (including exchange rate)
+          if (field === 'listPrice' || field === 'discount' || field === 'margin' || field === 'exchangeRate') {
             updatedItem.unitPrice = calculateUnitPrice(
               field === 'listPrice' ? (value as number) : updatedItem.listPrice,
               field === 'discount' ? (value as number) : updatedItem.discount,
-              field === 'margin' ? (value as number) : updatedItem.margin
+              field === 'margin' ? (value as number) : updatedItem.margin,
+              field === 'exchangeRate' ? (value as number) : updatedItem.exchangeRate
             );
           }
 
@@ -535,10 +544,10 @@ export function QuoteForm() {
 
     // Total Cost (net cost in GBP + delivery costs in GBP)
     const totalCost = lineItems.reduce((sum, item) => {
-      const netPrice = calculateNetPrice(item.listPrice, item.discount);
-      const netCostGBP = netPrice * item.quantity * item.exchangeRate;
-      const deliveryGBP = item.supplierDeliveryCost * item.exchangeRate;
-      return sum + netCostGBP + deliveryGBP;
+      const unitNetCostGBP = calculateNetCostGBP(item.listPrice, item.discount, item.exchangeRate);
+      const totalItemCostGBP = unitNetCostGBP * item.quantity;
+      const deliveryGBP = calculateDeliveryCostGBP(item.supplierDeliveryCost, item.exchangeRate);
+      return sum + totalItemCostGBP + deliveryGBP;
     }, 0);
 
     // Total Margin £
@@ -933,8 +942,9 @@ export function QuoteForm() {
 
                 // Render LINE ITEM row
                 const item = row;
-                const netPrice = calculateNetPrice(item.listPrice, item.discount);
-                const marginAmount = calculateMarginAmount(netPrice, item.unitPrice);
+                const netPrice = calculateNetPrice(item.listPrice, item.discount); // In purchasing currency
+                const netCostGBP = calculateNetCostGBP(item.listPrice, item.discount, item.exchangeRate); // Single unit in £
+                const marginAmount = calculateMarginAmount(netCostGBP, item.unitPrice); // Margin based on GBP cost
                 const totalNetCostGBP = calculateTotalNetCostGBP(netPrice, item.quantity, item.exchangeRate);
                 const deliveryCostGBP = calculateDeliveryCostGBP(item.supplierDeliveryCost, item.exchangeRate);
                 const currencySymbol = getCurrencySymbol(item.purchasingCurrency);
