@@ -476,6 +476,93 @@ function ImageUploadButton({
   );
 }
 
+// Insert menu component for adding rows at a specific position
+function InsertMenu({
+  rowId,
+  index,
+  isOpen,
+  onToggle,
+  onInsertHeading,
+  onInsertSubheading,
+  onInsertLineItem,
+  variant = 'light',
+}: {
+  rowId: string;
+  index: number;
+  isOpen: boolean;
+  onToggle: (id: string | null) => void;
+  onInsertHeading: (index: number) => void;
+  onInsertSubheading: (index: number) => void;
+  onInsertLineItem: (index: number) => void;
+  variant?: 'light' | 'dark' | 'cream';
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onToggle(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen, onToggle]);
+
+  const buttonColors = {
+    light: 'text-gray-400 hover:text-gray-600',
+    dark: 'text-white/50 hover:text-white',
+    cream: 'text-gray-400 hover:text-gray-600',
+  };
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => onToggle(isOpen ? null : rowId)}
+        className={`p-0.5 transition-colors ${buttonColors[variant]} ${isOpen ? '!opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+        title="Insert row below"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+          <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+        </svg>
+      </button>
+      {isOpen && (
+        <div className="absolute left-0 top-full mt-1 z-50 bg-white rounded-md shadow-lg border border-gray-200 py-1 min-w-[160px]">
+          <button
+            type="button"
+            onClick={() => onInsertHeading(index)}
+            className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
+            style={{ color: '#285742' }}
+          >
+            <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#285742' }}></span>
+            Insert Heading
+          </button>
+          <button
+            type="button"
+            onClick={() => onInsertSubheading(index)}
+            className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
+            style={{ color: '#92400e' }}
+          >
+            <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#e4e4ce' }}></span>
+            Insert Subheading
+          </button>
+          <button
+            type="button"
+            onClick={() => onInsertLineItem(index)}
+            className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
+            style={{ color: '#374151' }}
+          >
+            <span className="w-2 h-2 rounded-sm border border-gray-300"></span>
+            Insert Item
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function QuoteForm() {
   const [quoteData, setQuoteData] = useState<QuoteData>({
     referenceNumber: '',
@@ -492,6 +579,9 @@ export function QuoteForm() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [copyToDelivery, setCopyToDelivery] = useState(false);
   const [loadingExchangeRates, setLoadingExchangeRates] = useState<Set<string>>(new Set());
+  const [collapsedHeadings, setCollapsedHeadings] = useState<Set<string>>(new Set());
+  const [insertMenuOpenFor, setInsertMenuOpenFor] = useState<string | null>(null);
+  const [focusRowId, setFocusRowId] = useState<string | null>(null);
 
   useEffect(() => {
     setQuoteData((prev) => ({
@@ -668,6 +758,42 @@ export function QuoteForm() {
     });
   };
 
+  // Insert a heading below a specific index
+  const insertHeadingBelow = (index: number) => {
+    const newHeading = emptyHeading();
+    setQuoteData((prev) => {
+      const newRows = [...prev.rows];
+      newRows.splice(index + 1, 0, newHeading);
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+    setFocusRowId(newHeading.id);
+    setInsertMenuOpenFor(null);
+  };
+
+  // Insert a subheading below a specific index
+  const insertSubheadingBelow = (index: number) => {
+    const newSubheading = emptySubheading();
+    setQuoteData((prev) => {
+      const newRows = [...prev.rows];
+      newRows.splice(index + 1, 0, newSubheading);
+      return { ...prev, rows: newRows };
+    });
+    setFocusRowId(newSubheading.id);
+    setInsertMenuOpenFor(null);
+  };
+
+  // Insert a line item below a specific index
+  const insertLineItemBelow = (index: number) => {
+    const newItem = emptyLineItem();
+    setQuoteData((prev) => {
+      const newRows = [...prev.rows];
+      newRows.splice(index + 1, 0, newItem);
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+    setFocusRowId(newItem.id);
+    setInsertMenuOpenFor(null);
+  };
+
   const removeRow = (id: string) => {
     // Don't allow removing the last row
     if (quoteData.rows.length === 1) return;
@@ -705,6 +831,54 @@ export function QuoteForm() {
       [rows[index], rows[newIndex]] = [rows[newIndex], rows[index]];
       return { ...prev, rows: propagateJobNumbers(rows) };
     });
+  };
+
+  // Toggle collapse state for a heading
+  const toggleHeadingCollapse = (headingId: string) => {
+    setCollapsedHeadings(prev => {
+      const next = new Set(prev);
+      if (next.has(headingId)) {
+        next.delete(headingId);
+      } else {
+        next.add(headingId);
+      }
+      return next;
+    });
+  };
+
+  // Expand all headings
+  const expandAllHeadings = () => {
+    setCollapsedHeadings(new Set());
+  };
+
+  // Collapse all headings
+  const collapseAllHeadings = () => {
+    const headingIds = quoteData.rows
+      .filter((row): row is HeadingRow => row.type === 'heading')
+      .map(row => row.id);
+    setCollapsedHeadings(new Set(headingIds));
+  };
+
+  // Count items (subheadings + line items) in a section under a heading
+  const countSectionItems = (headingIndex: number): number => {
+    let count = 0;
+    for (let i = headingIndex + 1; i < quoteData.rows.length; i++) {
+      if (quoteData.rows[i].type === 'heading') break;
+      count++;
+    }
+    return count;
+  };
+
+  // Check if a row should be hidden (is under a collapsed heading)
+  const isRowHidden = (index: number): boolean => {
+    // Find the most recent heading before this row
+    for (let i = index - 1; i >= 0; i--) {
+      const row = quoteData.rows[i];
+      if (row.type === 'heading') {
+        return collapsedHeadings.has(row.id);
+      }
+    }
+    return false;
   };
 
   const calculateSubtotal = () => {
@@ -991,9 +1165,46 @@ export function QuoteForm() {
       {/* Quote Items Card */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-lg font-semibold" style={{ color: '#100c08' }}>
-            Quote Items
-          </h2>
+          <div className="flex items-center gap-4">
+            <h2 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+              Quote Items
+            </h2>
+            {/* Expand/Collapse All buttons - only show if there are headings */}
+            {quoteData.rows.some(row => row.type === 'heading') && (
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={expandAllHeadings}
+                  className="px-2 py-1 text-xs font-medium rounded transition-colors"
+                  style={{ color: '#6b7280', backgroundColor: 'transparent' }}
+                  onMouseOver={(e) => {
+                    e.currentTarget.style.backgroundColor = '#f3f4f6';
+                  }}
+                  onMouseOut={(e) => {
+                    e.currentTarget.style.backgroundColor = 'transparent';
+                  }}
+                  title="Expand all sections"
+                >
+                  Expand All
+                </button>
+                <button
+                  type="button"
+                  onClick={collapseAllHeadings}
+                  className="px-2 py-1 text-xs font-medium rounded transition-colors"
+                  style={{ color: '#6b7280', backgroundColor: 'transparent' }}
+                  onMouseOver={(e) => {
+                    e.currentTarget.style.backgroundColor = '#f3f4f6';
+                  }}
+                  onMouseOut={(e) => {
+                    e.currentTarget.style.backgroundColor = 'transparent';
+                  }}
+                  title="Collapse all sections"
+                >
+                  Collapse All
+                </button>
+              </div>
+            )}
+          </div>
           <div className="flex gap-2">
             <button
               type="button"
@@ -1143,16 +1354,49 @@ export function QuoteForm() {
 
                 // Render HEADING row
                 if (row.type === 'heading') {
+                  const isCollapsed = collapsedHeadings.has(row.id);
+                  const sectionItemCount = countSectionItems(index);
+                  const shouldFocus = focusRowId === row.id;
                   return (
                     <tr key={row.id} className="group">
                       <td className="py-2 px-1 align-middle" style={{ backgroundColor: '#285742' }}>
-                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                        <div className="flex flex-col gap-0.5">
+                          {/* Collapse/Expand toggle - always visible */}
+                          <button
+                            type="button"
+                            onClick={() => toggleHeadingCollapse(row.id)}
+                            className="p-0.5 text-white/80 hover:text-white transition-colors"
+                            title={isCollapsed ? 'Expand section' : 'Collapse section'}
+                          >
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              className={`h-4 w-4 transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`}
+                              viewBox="0 0 20 20"
+                              fill="currentColor"
+                            >
+                              <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+                            </svg>
                           </button>
-                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
-                          </button>
+                          {/* Insert menu */}
+                          <InsertMenu
+                            rowId={row.id}
+                            index={index}
+                            isOpen={insertMenuOpenFor === row.id}
+                            onToggle={setInsertMenuOpenFor}
+                            onInsertHeading={insertHeadingBelow}
+                            onInsertSubheading={insertSubheadingBelow}
+                            onInsertLineItem={insertLineItemBelow}
+                            variant="dark"
+                          />
+                          {/* Move controls - show on hover */}
+                          <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                            </button>
+                            <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                            </button>
+                          </div>
                         </div>
                       </td>
                       <td className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
@@ -1165,13 +1409,21 @@ export function QuoteForm() {
                         />
                       </td>
                       <td colSpan={25} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
-                        <input
-                          type="text"
-                          value={row.title}
-                          onChange={(e) => updateRow(row.id, 'title', e.target.value)}
-                          className="w-full px-2 py-1.5 text-sm font-bold rounded bg-white/20 text-white placeholder-white/60 border-0 focus:bg-white/30 focus:outline-none"
-                          placeholder="Section heading..."
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={row.title}
+                            onChange={(e) => updateRow(row.id, 'title', e.target.value)}
+                            className="flex-1 px-2 py-1.5 text-sm font-bold rounded bg-white/20 text-white placeholder-white/60 border-0 focus:bg-white/30 focus:outline-none"
+                            placeholder="Section heading..."
+                            ref={shouldFocus ? (el) => { if (el) { el.focus(); setFocusRowId(null); } } : undefined}
+                          />
+                          {isCollapsed && sectionItemCount > 0 && (
+                            <span className="text-xs text-white/60 whitespace-nowrap">
+                              ({sectionItemCount} item{sectionItemCount !== 1 ? 's' : ''})
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2 px-2 align-middle" style={{ backgroundColor: '#285742' }}>
                         <button type="button" onClick={() => removeRow(row.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed opacity-0 group-hover:opacity-100" title="Remove">
@@ -1184,16 +1436,33 @@ export function QuoteForm() {
 
                 // Render SUBHEADING row
                 if (row.type === 'subheading') {
+                  // Skip if under a collapsed heading
+                  if (isRowHidden(index)) return null;
+                  const shouldFocus = focusRowId === row.id;
                   return (
                     <tr key={row.id} className="group">
                       <td className="py-2 px-1 align-middle" style={{ backgroundColor: '#e4e4ce' }}>
-                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
-                          </button>
-                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
-                          </button>
+                        <div className="flex flex-col gap-0.5">
+                          {/* Insert menu */}
+                          <InsertMenu
+                            rowId={row.id}
+                            index={index}
+                            isOpen={insertMenuOpenFor === row.id}
+                            onToggle={setInsertMenuOpenFor}
+                            onInsertHeading={insertHeadingBelow}
+                            onInsertSubheading={insertSubheadingBelow}
+                            onInsertLineItem={insertLineItemBelow}
+                            variant="cream"
+                          />
+                          {/* Move controls - show on hover */}
+                          <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                            </button>
+                            <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                            </button>
+                          </div>
                         </div>
                       </td>
                       <td colSpan={26} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
@@ -1204,6 +1473,7 @@ export function QuoteForm() {
                           className="w-full px-2 py-1.5 text-sm font-medium rounded bg-white/50 border-0 focus:bg-white focus:outline-none"
                           style={{ color: '#263c56' }}
                           placeholder="Subheading..."
+                          ref={shouldFocus ? (el) => { if (el) { el.focus(); setFocusRowId(null); } } : undefined}
                         />
                       </td>
                       <td className="py-2 px-2 align-middle" style={{ backgroundColor: '#e4e4ce' }}>
@@ -1216,6 +1486,9 @@ export function QuoteForm() {
                 }
 
                 // Render LINE ITEM row
+                // Skip if under a collapsed heading
+                if (isRowHidden(index)) return null;
+
                 const item = row;
                 const netPrice = calculateNetPrice(item.listPrice, item.discount); // In purchasing currency
                 const netCostSelling = calculateNetCostSelling(item.listPrice, item.discount, item.exchangeRate); // Single unit in selling currency
@@ -1231,6 +1504,7 @@ export function QuoteForm() {
                 const totalProfit = totalMarginForQty + gpaAmount; // Margin + GPA
                 const lineRevenue = item.quantity * item.unitPrice;
                 const trueMarginPercent = lineRevenue > 0 ? (totalProfit / lineRevenue) * 100 : 0;
+                const shouldFocusItem = focusRowId === item.id;
 
                 return (
                   <tr
@@ -1240,15 +1514,29 @@ export function QuoteForm() {
                     onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
                     onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
                   >
-                    {/* Reorder controls */}
+                    {/* Reorder controls and insert menu */}
                     <td className="py-3 px-1 align-middle">
-                      <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move up">
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
-                        </button>
-                        <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move down">
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
-                        </button>
+                      <div className="flex flex-col gap-0.5">
+                        {/* Insert menu */}
+                        <InsertMenu
+                          rowId={item.id}
+                          index={index}
+                          isOpen={insertMenuOpenFor === item.id}
+                          onToggle={setInsertMenuOpenFor}
+                          onInsertHeading={insertHeadingBelow}
+                          onInsertSubheading={insertSubheadingBelow}
+                          onInsertLineItem={insertLineItemBelow}
+                          variant="light"
+                        />
+                        {/* Move controls - show on hover */}
+                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move up">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move down">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                        </div>
                       </div>
                     </td>
                     {/* Job Number */}
@@ -1297,6 +1585,7 @@ export function QuoteForm() {
                         onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }}
                         onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }}
                         placeholder="Product description"
+                        ref={shouldFocusItem ? (el) => { if (el) { el.focus(); setFocusRowId(null); } } : undefined}
                       />
                     </td>
                     {/* Vendor */}
