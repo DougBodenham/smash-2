@@ -14,19 +14,26 @@ export interface SubheadingRow {
   title: string;
 }
 
+export type PurchasingCurrency = 'GBP' | 'USD' | 'EUR' | 'INR';
+
 export interface LineItemRow {
   id: string;
   type: 'lineItem';
   jobNumber: string;
   jobNumberInherited: boolean; // true = inherited from heading, false = manually set
+  productCode: string;         // Vendor/manufacturer SKU
   productName: string;
   quantity: number;
   unitPrice: number;
   image?: string; // Base64 data URL for product image
   // Internal pricing fields (not shown on PDF)
-  listPrice: number;      // Manufacturer's list price
-  discount: number;       // Trade discount percentage
-  margin: number;         // TFP margin percentage
+  listPrice: number;           // Manufacturer's list price
+  discount: number;            // Trade discount percentage
+  margin: number;              // TFP margin percentage
+  // Multi-currency purchasing fields
+  purchasingCurrency: PurchasingCurrency;
+  exchangeRate: number;        // Rate to convert to GBP
+  supplierDeliveryCost: number; // In purchasing currency
 }
 
 export type QuoteRow = HeadingRow | SubheadingRow | LineItemRow;
