@@ -359,7 +359,7 @@ export function QuoteForm() {
   const total = subtotal + vat;
 
   return (
-    <div className="max-w-5xl mx-auto p-6">
+    <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '95vw' }}>
       {/* Header */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold" style={{ color: '#100c08' }}>
@@ -513,41 +513,51 @@ export function QuoteForm() {
           </button>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6">
+          <table className="w-full text-sm" style={{ minWidth: '900px' }}>
             <thead>
+              {/* Column group headers */}
+              <tr>
+                <th colSpan={2} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
+                <th colSpan={5} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
+                  Internal Pricing (not shown on PDF)
+                </th>
+                <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
+              </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
-                <th className="text-left py-3 px-1 font-medium w-12" style={{ color: '#263c56' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '56px' }}>
                   Image
                 </th>
-                <th className="text-left py-3 px-1 font-medium min-w-[180px]" style={{ color: '#263c56' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56' }}>
                   Description
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-24" style={{ color: '#263c56', backgroundColor: '#fef3c7' }}>
+                {/* Internal pricing columns */}
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px' }}>
                   List Price
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-20" style={{ color: '#263c56', backgroundColor: '#fef3c7' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px' }}>
                   Disc %
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-24" style={{ color: '#263c56', backgroundColor: '#fef3c7' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px' }}>
                   Net Price
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-20" style={{ color: '#263c56', backgroundColor: '#fef3c7' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px' }}>
                   Margin %
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-24" style={{ color: '#263c56', backgroundColor: '#fef3c7' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px' }}>
                   Margin £
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-24" style={{ color: '#263c56' }}>
+                {/* Client-facing columns */}
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '100px' }}>
                   Unit Price
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-16" style={{ color: '#263c56' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '60px' }}>
                   Qty
                 </th>
-                <th className="text-right py-3 px-1 font-medium w-24" style={{ color: '#263c56' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '100px' }}>
                   Total
                 </th>
-                <th className="w-8"></th>
+                <th style={{ width: '40px' }}></th>
               </tr>
             </thead>
             <tbody>
@@ -557,19 +567,19 @@ export function QuoteForm() {
                 return (
                   <tr key={item.id} className="border-b border-gray-100">
                     {/* Image */}
-                    <td className="py-2 px-1">
+                    <td className="py-3 px-2 align-top">
                       <ImageUploadButton
                         itemId={item.id}
                         currentImage={item.image}
                         onImageChange={updateLineItemImage}
                       />
                     </td>
-                    {/* Description */}
-                    <td className="py-2 px-1 align-top">
+                    {/* Description - flexible width */}
+                    <td className="py-3 px-2 align-top">
                       <textarea
                         value={item.productName}
                         onChange={(e) => updateLineItem(item.id, 'productName', e.target.value)}
-                        className="w-full px-2 py-1.5 border border-gray-300 rounded-md transition-colors resize-none text-sm"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors resize-none text-sm"
                         rows={2}
                         onFocus={(e) => {
                           e.target.style.borderColor = '#285742';
@@ -583,27 +593,27 @@ export function QuoteForm() {
                       />
                     </td>
                     {/* List Price - INTERNAL */}
-                    <td className="py-2 px-1" style={{ backgroundColor: '#fffbeb' }}>
+                    <td className="py-3 px-2 align-top" style={{ backgroundColor: '#fefce8' }}>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         value={item.listPrice || ''}
                         onChange={(e) => updateLineItem(item.id, 'listPrice', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-right transition-colors text-sm"
+                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
                         onFocus={(e) => {
-                          e.target.style.borderColor = '#285742';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                          e.target.style.borderColor = '#d97706';
+                          e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)';
                         }}
                         onBlur={(e) => {
-                          e.target.style.borderColor = '#d1d5db';
+                          e.target.style.borderColor = '#fde68a';
                           e.target.style.boxShadow = 'none';
                         }}
                         placeholder="0.00"
                       />
                     </td>
                     {/* Discount % - INTERNAL */}
-                    <td className="py-2 px-1" style={{ backgroundColor: '#fffbeb' }}>
+                    <td className="py-3 px-2 align-top" style={{ backgroundColor: '#fefce8' }}>
                       <input
                         type="number"
                         min="0"
@@ -611,59 +621,59 @@ export function QuoteForm() {
                         step="0.1"
                         value={item.discount || ''}
                         onChange={(e) => updateLineItem(item.id, 'discount', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-right transition-colors text-sm"
+                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
                         onFocus={(e) => {
-                          e.target.style.borderColor = '#285742';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                          e.target.style.borderColor = '#d97706';
+                          e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)';
                         }}
                         onBlur={(e) => {
-                          e.target.style.borderColor = '#d1d5db';
+                          e.target.style.borderColor = '#fde68a';
                           e.target.style.boxShadow = 'none';
                         }}
                         placeholder="0"
                       />
                     </td>
                     {/* Net Price - INTERNAL (calculated) */}
-                    <td className="py-2 px-1 text-right text-sm" style={{ backgroundColor: '#fffbeb', color: '#6b7280' }}>
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>
                       £{netPrice.toFixed(2)}
                     </td>
                     {/* Margin % - INTERNAL */}
-                    <td className="py-2 px-1" style={{ backgroundColor: '#fffbeb' }}>
+                    <td className="py-3 px-2 align-top" style={{ backgroundColor: '#fefce8' }}>
                       <input
                         type="number"
                         min="0"
-                        max="100"
+                        max="99"
                         step="0.1"
                         value={item.margin || ''}
                         onChange={(e) => updateLineItem(item.id, 'margin', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-right transition-colors text-sm"
+                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
                         onFocus={(e) => {
-                          e.target.style.borderColor = '#285742';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                          e.target.style.borderColor = '#d97706';
+                          e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)';
                         }}
                         onBlur={(e) => {
-                          e.target.style.borderColor = '#d1d5db';
+                          e.target.style.borderColor = '#fde68a';
                           e.target.style.boxShadow = 'none';
                         }}
                         placeholder="0"
                       />
                     </td>
                     {/* Margin £ - INTERNAL (calculated) */}
-                    <td className="py-2 px-1 text-right text-sm" style={{ backgroundColor: '#fffbeb', color: '#6b7280' }}>
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>
                       £{marginAmount.toFixed(2)}
                     </td>
                     {/* Unit Price (calculated, shown on PDF) */}
-                    <td className="py-2 px-1 text-right font-medium text-sm" style={{ color: '#285742' }}>
+                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>
                       £{item.unitPrice.toFixed(2)}
                     </td>
                     {/* Quantity */}
-                    <td className="py-2 px-1">
+                    <td className="py-3 px-2 align-top">
                       <input
                         type="number"
                         min="1"
                         value={item.quantity}
                         onChange={(e) => updateLineItem(item.id, 'quantity', parseInt(e.target.value) || 0)}
-                        className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-right transition-colors text-sm"
+                        className="w-full px-2 py-2 border border-gray-300 rounded-md text-right transition-colors text-sm"
                         onFocus={(e) => {
                           e.target.style.borderColor = '#285742';
                           e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -675,16 +685,16 @@ export function QuoteForm() {
                       />
                     </td>
                     {/* Total */}
-                    <td className="py-2 px-1 text-right font-medium text-sm" style={{ color: '#100c08' }}>
+                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#100c08' }}>
                       £{(item.quantity * item.unitPrice).toFixed(2)}
                     </td>
                     {/* Delete button */}
-                    <td className="py-2 px-1">
+                    <td className="py-3 px-2 align-middle">
                       <button
                         type="button"
                         onClick={() => removeLineItem(item.id)}
                         disabled={quoteData.lineItems.length === 1}
-                        className="p-1 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                         title="Remove item"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
