@@ -1,7 +1,7 @@
 'use client';
 
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
-import { QuoteData } from '@/types/quote';
+import { QuoteData, Address } from '@/types/quote';
 
 // TFP Brand Colors
 const colors = {
@@ -9,120 +9,149 @@ const colors = {
   black: '#100c08',
   grey: '#6b7280',
   lightGrey: '#e5e5e5',
-  white: '#ffffff',
+  white: '#FFFFFF',
 };
 
 const styles = StyleSheet.create({
   page: {
-    padding: 50,
+    padding: 40,
+    paddingBottom: 120,
     fontFamily: 'Helvetica',
-    fontSize: 10,
+    fontSize: 9,
     color: colors.black,
     backgroundColor: colors.white,
   },
 
-  // Header with logo
+  // Header with logo - smaller logo (60% of original 140 = 84)
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 40,
-    paddingBottom: 20,
+    marginBottom: 25,
+    paddingBottom: 15,
     borderBottomWidth: 1,
     borderBottomColor: colors.lightGrey,
   },
   logo: {
-    width: 140,
+    width: 84,
     height: 'auto',
     objectFit: 'contain',
   },
-  companyInfo: {
+  headerRight: {
     textAlign: 'right',
   },
-  companyName: {
-    fontSize: 18,
+  quoteTitle: {
+    fontSize: 24,
     fontWeight: 'bold',
     color: colors.darkGreen,
-    letterSpacing: 1,
   },
-  companyTagline: {
+  referenceNumber: {
+    fontSize: 10,
+    color: colors.grey,
+    marginTop: 4,
+  },
+  quoteDate: {
     fontSize: 9,
     color: colors.grey,
     marginTop: 2,
   },
 
-  // Quote title and reference
-  titleSection: {
+  // Project info row
+  projectRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 30,
+    marginBottom: 20,
+    gap: 40,
   },
-  quoteTitle: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: colors.black,
+  projectColumn: {
+    flex: 1,
   },
-  referenceBox: {
-    padding: 12,
-  },
-  referenceLabel: {
-    fontSize: 8,
+  projectLabel: {
+    fontSize: 7,
     color: colors.grey,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
   },
-  referenceNumber: {
-    fontSize: 12,
+  projectValue: {
+    fontSize: 11,
     fontWeight: 'bold',
-    color: colors.darkGreen,
+    color: colors.black,
     marginTop: 2,
   },
 
-  // Client details
-  detailsSection: {
+  // Address section
+  addressSection: {
     flexDirection: 'row',
-    marginBottom: 30,
-    gap: 60,
+    marginBottom: 20,
+    gap: 30,
   },
-  detailsColumn: {
+  addressColumn: {
     flex: 1,
+    padding: 12,
+    backgroundColor: '#fafafa',
+    borderRadius: 4,
   },
-  detailsTitle: {
+  addressTitle: {
     fontSize: 8,
-    color: colors.grey,
+    fontWeight: 'bold',
+    color: colors.darkGreen,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
     marginBottom: 8,
-    paddingBottom: 4,
+    paddingBottom: 6,
     borderBottomWidth: 1,
     borderBottomColor: colors.lightGrey,
   },
-  detailsLabel: {
-    fontSize: 8,
+  addressLabel: {
+    fontSize: 7,
     color: colors.grey,
-    marginTop: 8,
+    marginTop: 4,
   },
-  detailsValue: {
-    fontSize: 11,
+  addressValue: {
+    fontSize: 9,
     color: colors.black,
-    marginTop: 2,
+    marginTop: 1,
+  },
+
+  // TFP Contact
+  tfpContactSection: {
+    marginBottom: 15,
+    padding: 10,
+    backgroundColor: '#f0f7f4',
+    borderRadius: 4,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.darkGreen,
+  },
+  tfpContactTitle: {
+    fontSize: 7,
+    fontWeight: 'bold',
+    color: colors.darkGreen,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  tfpContactRow: {
+    flexDirection: 'row',
+    gap: 20,
+  },
+  tfpContactItem: {
+    fontSize: 8,
+    color: colors.black,
   },
 
   // Table
   table: {
-    marginBottom: 20,
+    marginBottom: 15,
   },
   tableHeader: {
     flexDirection: 'row',
     backgroundColor: colors.darkGreen,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
     alignItems: 'center',
   },
   tableHeaderText: {
     color: colors.white,
-    fontSize: 8,
+    fontSize: 7,
     fontWeight: 'bold',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -131,83 +160,89 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderBottomWidth: 1,
     borderBottomColor: colors.lightGrey,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    minHeight: 45,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    minHeight: 75,
     alignItems: 'center',
   },
   tableRowAlt: {
     backgroundColor: '#fafafa',
   },
-  // Column widths with image
+  // Column widths - adjusted for larger images
   colImage: {
-    width: '10%',
+    width: '14%',
     paddingRight: 8,
   },
   colNum: {
-    width: '6%',
+    width: '5%',
     color: colors.black,
+    fontSize: 8,
   },
   colProduct: {
-    width: '34%',
+    width: '31%',
     color: colors.black,
-    paddingRight: 8,
+    fontSize: 8,
+    paddingRight: 6,
   },
   colQuantity: {
-    width: '12%',
+    width: '10%',
     textAlign: 'right',
     color: colors.black,
+    fontSize: 8,
   },
   colUnitPrice: {
     width: '18%',
     textAlign: 'right',
     color: colors.black,
+    fontSize: 8,
   },
   colTotal: {
-    width: '20%',
+    width: '22%',
     textAlign: 'right',
     color: colors.black,
+    fontSize: 8,
+    fontWeight: 'bold',
   },
 
-  // Product thumbnail
+  // Product thumbnail - larger (doubled from 35 to 70)
   productImage: {
-    width: 35,
-    height: 35,
+    width: 60,
+    height: 60,
     objectFit: 'cover',
-    borderRadius: 2,
+    borderRadius: 3,
   },
   imagePlaceholder: {
-    width: 35,
-    height: 35,
+    width: 60,
+    height: 60,
     backgroundColor: '#f3f4f6',
-    borderRadius: 2,
+    borderRadius: 3,
   },
 
   // Totals section
   totalsSection: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    marginTop: 10,
+    marginTop: 8,
   },
   totalsBox: {
-    width: 220,
+    width: 200,
   },
   totalsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
   },
   totalsDivider: {
     borderTopWidth: 1,
     borderTopColor: colors.lightGrey,
   },
   totalsLabel: {
-    fontSize: 10,
+    fontSize: 9,
     color: colors.grey,
   },
   totalsValue: {
-    fontSize: 10,
+    fontSize: 9,
     color: colors.black,
     textAlign: 'right',
   },
@@ -215,68 +250,80 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     backgroundColor: colors.darkGreen,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
     marginTop: 4,
   },
   grandTotalLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: 'bold',
     color: colors.white,
   },
   grandTotalValue: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: 'bold',
     color: colors.white,
     textAlign: 'right',
   },
 
-  // Terms & Conditions footer
+  // Standard Considerations (Terms)
   termsSection: {
     position: 'absolute',
-    bottom: 80,
-    left: 50,
-    right: 50,
-    paddingTop: 15,
+    bottom: 70,
+    left: 40,
+    right: 40,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.lightGrey,
   },
   termsTitle: {
     fontSize: 7,
     fontWeight: 'bold',
-    color: colors.grey,
+    color: colors.darkGreen,
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
     marginBottom: 6,
   },
   termsText: {
-    fontSize: 7,
+    fontSize: 6,
     color: colors.grey,
-    lineHeight: 1.4,
+    lineHeight: 1.5,
   },
 
-  // Page footer
+  // Page footer - two lines
   footer: {
     position: 'absolute',
-    bottom: 30,
-    left: 50,
-    right: 50,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 10,
+    bottom: 25,
+    left: 40,
+    right: 40,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: colors.lightGrey,
   },
-  footerText: {
-    fontSize: 7,
+  footerLine1: {
+    fontSize: 6,
     color: colors.grey,
+    textAlign: 'center',
+    marginBottom: 3,
   },
-  footerPage: {
-    fontSize: 7,
+  footerLine2: {
+    fontSize: 6,
     color: colors.grey,
+    textAlign: 'center',
   },
 });
+
+// Helper to format address
+function formatAddress(address: Address): string[] {
+  const lines: string[] = [];
+  if (address.contactName) lines.push(address.contactName);
+  if (address.addressLine1) lines.push(address.addressLine1);
+  if (address.addressLine2) lines.push(address.addressLine2);
+  const cityPostcode = [address.city, address.postcode].filter(Boolean).join(' ');
+  if (cityPostcode) lines.push(cityPostcode);
+  if (address.country) lines.push(address.country);
+  return lines;
+}
 
 interface QuotePDFProps {
   data: QuoteData;
@@ -305,39 +352,90 @@ export function QuotePDF({ data }: QuotePDFProps) {
   return (
     <Document>
       <Page size="A4" style={styles.page}>
-        {/* Header with Logo */}
+        {/* Header with Logo and Quote Info */}
         <View style={styles.header}>
           <Image style={styles.logo} src="/tfp-logo.png" />
-          <View style={styles.companyInfo}>
-            <Text style={styles.companyName}>THE FURNITURE PRACTICE</Text>
-            <Text style={styles.companyTagline}>Global Furniture Consultancy</Text>
-          </View>
-        </View>
-
-        {/* Quote Title and Reference */}
-        <View style={styles.titleSection}>
-          <Text style={styles.quoteTitle}>QUOTE</Text>
-          <View style={styles.referenceBox}>
-            <Text style={styles.referenceLabel}>Reference Number</Text>
+          <View style={styles.headerRight}>
+            <Text style={styles.quoteTitle}>QUOTATION</Text>
             <Text style={styles.referenceNumber}>{data.referenceNumber}</Text>
+            <Text style={styles.quoteDate}>Date: {data.quoteDate}</Text>
           </View>
         </View>
 
-        {/* Client and Project Details */}
-        <View style={styles.detailsSection}>
-          <View style={styles.detailsColumn}>
-            <Text style={styles.detailsTitle}>Bill To</Text>
-            <Text style={styles.detailsLabel}>Client</Text>
-            <Text style={styles.detailsValue}>{data.clientName || '-'}</Text>
-            <Text style={styles.detailsLabel}>Project</Text>
-            <Text style={styles.detailsValue}>{data.projectName || '-'}</Text>
+        {/* Client and Project Info */}
+        <View style={styles.projectRow}>
+          <View style={styles.projectColumn}>
+            <Text style={styles.projectLabel}>Client</Text>
+            <Text style={styles.projectValue}>{data.clientName || '-'}</Text>
           </View>
-          <View style={styles.detailsColumn}>
-            <Text style={styles.detailsTitle}>Quote Details</Text>
-            <Text style={styles.detailsLabel}>Date Issued</Text>
-            <Text style={styles.detailsValue}>{data.quoteDate || '-'}</Text>
-            <Text style={styles.detailsLabel}>Valid Until</Text>
-            <Text style={styles.detailsValue}>30 days from issue</Text>
+          <View style={styles.projectColumn}>
+            <Text style={styles.projectLabel}>Project</Text>
+            <Text style={styles.projectValue}>{data.projectName || '-'}</Text>
+          </View>
+        </View>
+
+        {/* TFP Contact */}
+        {data.tfpContact.name && (
+          <View style={styles.tfpContactSection}>
+            <Text style={styles.tfpContactTitle}>Your TFP Contact</Text>
+            <View style={styles.tfpContactRow}>
+              <Text style={styles.tfpContactItem}>{data.tfpContact.name}</Text>
+              {data.tfpContact.tel && <Text style={styles.tfpContactItem}>Tel: {data.tfpContact.tel}</Text>}
+              {data.tfpContact.mobile && <Text style={styles.tfpContactItem}>Mobile: {data.tfpContact.mobile}</Text>}
+              {data.tfpContact.email && <Text style={styles.tfpContactItem}>{data.tfpContact.email}</Text>}
+            </View>
+          </View>
+        )}
+
+        {/* Invoice and Delivery Addresses */}
+        <View style={styles.addressSection}>
+          <View style={styles.addressColumn}>
+            <Text style={styles.addressTitle}>Invoice Address</Text>
+            {formatAddress(data.invoiceAddress).map((line, i) => (
+              <Text key={i} style={styles.addressValue}>{line}</Text>
+            ))}
+            {data.invoiceAddress.tel && (
+              <>
+                <Text style={styles.addressLabel}>Tel</Text>
+                <Text style={styles.addressValue}>{data.invoiceAddress.tel}</Text>
+              </>
+            )}
+            {data.invoiceAddress.mobile && (
+              <>
+                <Text style={styles.addressLabel}>Mobile</Text>
+                <Text style={styles.addressValue}>{data.invoiceAddress.mobile}</Text>
+              </>
+            )}
+            {data.invoiceAddress.email && (
+              <>
+                <Text style={styles.addressLabel}>Email</Text>
+                <Text style={styles.addressValue}>{data.invoiceAddress.email}</Text>
+              </>
+            )}
+          </View>
+          <View style={styles.addressColumn}>
+            <Text style={styles.addressTitle}>Delivery Address</Text>
+            {formatAddress(data.deliveryAddress).map((line, i) => (
+              <Text key={i} style={styles.addressValue}>{line}</Text>
+            ))}
+            {data.deliveryAddress.tel && (
+              <>
+                <Text style={styles.addressLabel}>Tel</Text>
+                <Text style={styles.addressValue}>{data.deliveryAddress.tel}</Text>
+              </>
+            )}
+            {data.deliveryAddress.mobile && (
+              <>
+                <Text style={styles.addressLabel}>Mobile</Text>
+                <Text style={styles.addressValue}>{data.deliveryAddress.mobile}</Text>
+              </>
+            )}
+            {data.deliveryAddress.email && (
+              <>
+                <Text style={styles.addressLabel}>Email</Text>
+                <Text style={styles.addressValue}>{data.deliveryAddress.email}</Text>
+              </>
+            )}
           </View>
         </View>
 
@@ -396,24 +494,31 @@ export function QuotePDF({ data }: QuotePDFProps) {
           </View>
         </View>
 
-        {/* Terms & Conditions */}
+        {/* Standard Considerations */}
         <View style={styles.termsSection}>
-          <Text style={styles.termsTitle}>Terms & Conditions</Text>
+          <Text style={styles.termsTitle}>Standard Considerations</Text>
           <Text style={styles.termsText}>
-            1. This quote is valid for 30 days from the date of issue.{'\n'}
-            2. Payment terms: 50% deposit required upon order confirmation, balance due before delivery.{'\n'}
-            3. Delivery lead times will be confirmed upon order placement.{'\n'}
-            4. Prices are exclusive of delivery and installation unless otherwise stated.{'\n'}
-            5. All goods remain the property of TFP until payment is received in full.
+            All prices are in GBP and are exclusive of VAT{'\n'}
+            Costs may vary according to final quantities, layout and specification{'\n'}
+            Delivery and installation is based on our full use of passenger/goods lift during normal working hours{'\n'}
+            4 Weeks notice will be required on any start date delays{'\n'}
+            The Furniture Practice terms and conditions apply{'\n'}
+            Standard payment terms: 70% deposit on order, 30% balance 14 days from the date of invoice{'\n'}
+            For quotes below £3,000, 100% deposit will apply{'\n'}
+            This quotation is valid for 30 days from date of quotation.{'\n'}
+            E & OE.{'\n'}
+            Only the products identified with an asterisk * on this document are FSC® certified (FSC Mix 70% TT-COC-007787/ licence number FSC-C175566)
           </Text>
         </View>
 
         {/* Footer */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            The Furniture Practice Ltd | info@thefurniturepractice.com | +44 (0)20 1234 5678
+          <Text style={styles.footerLine1}>
+            The Furniture Practice Ltd | t: 020 75495454 | 31 Pear Tree Street, London, EC1V 3AG, United Kingdom | finance@thefurniturepractice.com
           </Text>
-          <Text style={styles.footerPage}>Page 1 of 1</Text>
+          <Text style={styles.footerLine2}>
+            Registered in England and Wales. Reg 03470956 | VAT No: 707330755 | EORI No: GB707330755000
+          </Text>
         </View>
       </Page>
     </Document>

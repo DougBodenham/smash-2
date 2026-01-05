@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { pdf } from '@react-pdf/renderer';
-import { QuoteData, LineItem } from '@/types/quote';
+import { QuoteData, LineItem, Address, TFPContact } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
 import Image from 'next/image';
 
@@ -13,6 +13,25 @@ const emptyLineItem = (): LineItem => ({
   productName: '',
   quantity: 1,
   unitPrice: 0,
+});
+
+const emptyAddress = (): Address => ({
+  contactName: '',
+  addressLine1: '',
+  addressLine2: '',
+  city: '',
+  postcode: '',
+  country: 'United Kingdom',
+  tel: '',
+  mobile: '',
+  email: '',
+});
+
+const emptyTFPContact = (): TFPContact => ({
+  name: '',
+  tel: '',
+  mobile: '',
+  email: '',
 });
 
 const generateReferenceNumber = (): string => {
@@ -27,6 +46,86 @@ const generateReferenceNumber = (): string => {
 
   return `TFP-QUOTE-${counter.toString().padStart(3, '0')}`;
 };
+
+// Reusable input component
+function FormInput({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = 'text',
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  type?: string;
+}) {
+  return (
+    <div>
+      <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+        {label}
+      </label>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
+        onFocus={(e) => {
+          e.target.style.borderColor = '#285742';
+          e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+        }}
+        onBlur={(e) => {
+          e.target.style.borderColor = '#d1d5db';
+          e.target.style.boxShadow = 'none';
+        }}
+        placeholder={placeholder}
+      />
+    </div>
+  );
+}
+
+// Address form component
+function AddressForm({
+  title,
+  address,
+  onChange,
+}: {
+  title: string;
+  address: Address;
+  onChange: (address: Address) => void;
+}) {
+  const updateField = (field: keyof Address, value: string) => {
+    onChange({ ...address, [field]: value });
+  };
+
+  return (
+    <div className="space-y-3">
+      <h3 className="text-sm font-semibold" style={{ color: '#285742' }}>{title}</h3>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <FormInput label="Contact Name" value={address.contactName} onChange={(v) => updateField('contactName', v)} placeholder="Contact name" />
+        </div>
+        <div className="col-span-2">
+          <FormInput label="Address Line 1" value={address.addressLine1} onChange={(v) => updateField('addressLine1', v)} placeholder="Street address" />
+        </div>
+        <div className="col-span-2">
+          <FormInput label="Address Line 2" value={address.addressLine2} onChange={(v) => updateField('addressLine2', v)} placeholder="Building, floor, etc." />
+        </div>
+        <FormInput label="City" value={address.city} onChange={(v) => updateField('city', v)} placeholder="City" />
+        <FormInput label="Postcode" value={address.postcode} onChange={(v) => updateField('postcode', v)} placeholder="Postcode" />
+        <div className="col-span-2">
+          <FormInput label="Country" value={address.country} onChange={(v) => updateField('country', v)} placeholder="Country" />
+        </div>
+        <FormInput label="Tel" value={address.tel} onChange={(v) => updateField('tel', v)} placeholder="Telephone" type="tel" />
+        <FormInput label="Mobile" value={address.mobile} onChange={(v) => updateField('mobile', v)} placeholder="Mobile" type="tel" />
+        <div className="col-span-2">
+          <FormInput label="Email" value={address.email} onChange={(v) => updateField('email', v)} placeholder="Email address" type="email" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // Image upload button component
 function ImageUploadButton({
@@ -44,21 +143,17 @@ function ImageUploadButton({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate file type
     if (!file.type.startsWith('image/')) {
       alert('Please select an image file (PNG or JPG)');
       return;
     }
 
-    // Convert to base64
     const reader = new FileReader();
     reader.onload = (event) => {
       const base64 = event.target?.result as string;
       onImageChange(itemId, base64);
     };
     reader.readAsDataURL(file);
-
-    // Reset input so same file can be selected again
     e.target.value = '';
   };
 
@@ -122,9 +217,13 @@ export function QuoteForm() {
     clientName: '',
     projectName: '',
     quoteDate: new Date().toISOString().split('T')[0],
+    invoiceAddress: emptyAddress(),
+    deliveryAddress: emptyAddress(),
+    tfpContact: emptyTFPContact(),
     lineItems: [emptyLineItem()],
   });
   const [isGenerating, setIsGenerating] = useState(false);
+  const [copyToDelivery, setCopyToDelivery] = useState(false);
 
   useEffect(() => {
     setQuoteData((prev) => ({
@@ -133,8 +232,33 @@ export function QuoteForm() {
     }));
   }, []);
 
+  // Copy invoice address to delivery when checkbox is toggled
+  useEffect(() => {
+    if (copyToDelivery) {
+      setQuoteData((prev) => ({
+        ...prev,
+        deliveryAddress: { ...prev.invoiceAddress },
+      }));
+    }
+  }, [copyToDelivery, quoteData.invoiceAddress]);
+
   const updateField = (field: keyof QuoteData, value: string) => {
     setQuoteData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const updateInvoiceAddress = (address: Address) => {
+    setQuoteData((prev) => ({ ...prev, invoiceAddress: address }));
+  };
+
+  const updateDeliveryAddress = (address: Address) => {
+    setQuoteData((prev) => ({ ...prev, deliveryAddress: address }));
+  };
+
+  const updateTFPContact = (field: keyof TFPContact, value: string) => {
+    setQuoteData((prev) => ({
+      ...prev,
+      tfpContact: { ...prev.tfpContact, [field]: value },
+    }));
   };
 
   const updateLineItem = (id: string, field: keyof LineItem, value: string | number) => {
@@ -202,7 +326,7 @@ export function QuoteForm() {
   const total = subtotal + vat;
 
   return (
-    <div className="max-w-4xl mx-auto p-6">
+    <div className="max-w-5xl mx-auto p-6">
       {/* Header */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold" style={{ color: '#100c08' }}>
@@ -230,61 +354,27 @@ export function QuoteForm() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <FormInput
+            label="Client Name"
+            value={quoteData.clientName}
+            onChange={(v) => updateField('clientName', v)}
+            placeholder="Enter client name"
+          />
+          <FormInput
+            label="Project Name"
+            value={quoteData.projectName}
+            onChange={(v) => updateField('projectName', v)}
+            placeholder="Enter project name"
+          />
           <div>
-            <label htmlFor="clientName" className="block text-sm font-medium mb-1" style={{ color: '#263c56' }}>
-              Client Name
-            </label>
-            <input
-              type="text"
-              id="clientName"
-              value={quoteData.clientName}
-              onChange={(e) => updateField('clientName', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
-              style={{ outline: 'none' }}
-              onFocus={(e) => {
-                e.target.style.borderColor = '#285742';
-                e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d1d5db';
-                e.target.style.boxShadow = 'none';
-              }}
-              placeholder="Enter client name"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="projectName" className="block text-sm font-medium mb-1" style={{ color: '#263c56' }}>
-              Project Name
-            </label>
-            <input
-              type="text"
-              id="projectName"
-              value={quoteData.projectName}
-              onChange={(e) => updateField('projectName', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
-              onFocus={(e) => {
-                e.target.style.borderColor = '#285742';
-                e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d1d5db';
-                e.target.style.boxShadow = 'none';
-              }}
-              placeholder="Enter project name"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="quoteDate" className="block text-sm font-medium mb-1" style={{ color: '#263c56' }}>
+            <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
               Quote Date
             </label>
             <input
               type="date"
-              id="quoteDate"
               value={quoteData.quoteDate}
               onChange={(e) => updateField('quoteDate', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
+              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
               onFocus={(e) => {
                 e.target.style.borderColor = '#285742';
                 e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -293,6 +383,76 @@ export function QuoteForm() {
                 e.target.style.borderColor = '#d1d5db';
                 e.target.style.boxShadow = 'none';
               }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* TFP Contact Card */}
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+        <h2 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
+          TFP Contact
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <FormInput
+            label="Contact Name"
+            value={quoteData.tfpContact.name}
+            onChange={(v) => updateTFPContact('name', v)}
+            placeholder="Your name"
+          />
+          <FormInput
+            label="Tel"
+            value={quoteData.tfpContact.tel}
+            onChange={(v) => updateTFPContact('tel', v)}
+            placeholder="Telephone"
+            type="tel"
+          />
+          <FormInput
+            label="Mobile"
+            value={quoteData.tfpContact.mobile}
+            onChange={(v) => updateTFPContact('mobile', v)}
+            placeholder="Mobile"
+            type="tel"
+          />
+          <FormInput
+            label="Email"
+            value={quoteData.tfpContact.email}
+            onChange={(v) => updateTFPContact('email', v)}
+            placeholder="Email"
+            type="email"
+          />
+        </div>
+      </div>
+
+      {/* Addresses Card */}
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+        <h2 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
+          Addresses
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <AddressForm
+            title="Invoice Address"
+            address={quoteData.invoiceAddress}
+            onChange={updateInvoiceAddress}
+          />
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <input
+                type="checkbox"
+                id="copyAddress"
+                checked={copyToDelivery}
+                onChange={(e) => setCopyToDelivery(e.target.checked)}
+                className="rounded border-gray-300"
+                style={{ accentColor: '#285742' }}
+              />
+              <label htmlFor="copyAddress" className="text-xs" style={{ color: '#6b7280' }}>
+                Same as invoice address
+              </label>
+            </div>
+            <AddressForm
+              title="Delivery Address"
+              address={quoteData.deliveryAddress}
+              onChange={updateDeliveryAddress}
             />
           </div>
         </div>
