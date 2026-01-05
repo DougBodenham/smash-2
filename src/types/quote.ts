@@ -30,6 +30,7 @@ export interface LineItemRow {
   listPrice: number;           // Manufacturer's list price
   discount: number;            // Trade discount percentage
   margin: number;              // TFP margin percentage
+  gpa: number;                 // GPA (Global Partner Aggregate) rebate percentage
   // Multi-currency purchasing fields
   purchasingCurrency: PurchasingCurrency;
   exchangeRate: number;        // Rate to convert to GBP

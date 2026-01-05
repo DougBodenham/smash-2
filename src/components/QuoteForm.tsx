@@ -33,6 +33,7 @@ const emptyLineItem = (): LineItemRow => ({
   listPrice: 0,
   discount: 0,
   margin: 0,
+  gpa: 0,
   purchasingCurrency: 'GBP',
   exchangeRate: 1,
   supplierDeliveryCost: 0,
@@ -550,13 +551,26 @@ export function QuoteForm() {
       return sum + totalItemCostGBP + deliveryGBP;
     }, 0);
 
-    // Total Margin £
+    // Total Margin £ (before GPA)
     const totalMargin = totalRevenue - totalCost;
 
-    // Overall Margin %
+    // Overall Margin % (before GPA)
     const overallMarginPercent = totalRevenue > 0 ? (totalMargin / totalRevenue) * 100 : 0;
 
-    return { totalRevenue, totalCost, totalMargin, overallMarginPercent };
+    // Total GPA £ (rebate on net cost)
+    const totalGPA = lineItems.reduce((sum, item) => {
+      const netPrice = calculateNetPrice(item.listPrice, item.discount);
+      const itemNetCostGBP = netPrice * item.quantity * item.exchangeRate;
+      return sum + (itemNetCostGBP * (item.gpa / 100));
+    }, 0);
+
+    // Total True Profit £ (margin + GPA)
+    const totalTrueProfit = totalMargin + totalGPA;
+
+    // True Margin % (including GPA)
+    const trueMarginPercent = totalRevenue > 0 ? (totalTrueProfit / totalRevenue) * 100 : 0;
+
+    return { totalRevenue, totalCost, totalMargin, overallMarginPercent, totalGPA, totalTrueProfit, trueMarginPercent };
   };
 
   const generatePDF = async () => {
@@ -716,7 +730,7 @@ export function QuoteForm() {
 
       {/* Summary Financials Bar */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
-        <div className="flex flex-wrap items-center gap-6">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Revenue</span>
             <span className="text-lg font-semibold" style={{ color: '#285742' }}>£{summaryFinancials.totalRevenue.toFixed(2)}</span>
@@ -726,15 +740,32 @@ export function QuoteForm() {
             <span className="text-lg font-semibold" style={{ color: '#92400e' }}>£{summaryFinancials.totalCost.toFixed(2)}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin £</span>
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin</span>
             <span className="text-lg font-semibold" style={{ color: summaryFinancials.totalMargin >= 0 ? '#285742' : '#dc2626' }}>
               £{summaryFinancials.totalMargin.toFixed(2)}
             </span>
           </div>
-          <div className="flex items-center gap-2 px-3 py-1 rounded" style={{ backgroundColor: summaryFinancials.overallMarginPercent >= 20 ? '#dcfce7' : summaryFinancials.overallMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
+          <div className="flex items-center gap-2 px-2 py-1 rounded" style={{ backgroundColor: summaryFinancials.overallMarginPercent >= 20 ? '#dcfce7' : summaryFinancials.overallMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin %</span>
             <span className="text-lg font-bold" style={{ color: summaryFinancials.overallMarginPercent >= 20 ? '#166534' : summaryFinancials.overallMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>
               {summaryFinancials.overallMarginPercent.toFixed(1)}%
+            </span>
+          </div>
+          <div className="border-l border-gray-300 h-8 mx-2"></div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>GPA</span>
+            <span className="text-lg font-semibold" style={{ color: '#7c3aed' }}>£{summaryFinancials.totalGPA.toFixed(2)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>True Profit</span>
+            <span className="text-lg font-semibold" style={{ color: summaryFinancials.totalTrueProfit >= 0 ? '#166534' : '#dc2626' }}>
+              £{summaryFinancials.totalTrueProfit.toFixed(2)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 px-2 py-1 rounded" style={{ backgroundColor: summaryFinancials.trueMarginPercent >= 20 ? '#dcfce7' : summaryFinancials.trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>True %</span>
+            <span className="text-lg font-bold" style={{ color: summaryFinancials.trueMarginPercent >= 20 ? '#166534' : summaryFinancials.trueMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>
+              {summaryFinancials.trueMarginPercent.toFixed(1)}%
             </span>
           </div>
         </div>
@@ -793,12 +824,12 @@ export function QuoteForm() {
         </div>
 
         <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6" style={{ scrollBehavior: 'smooth' }}>
-          <table className="w-full text-sm" style={{ minWidth: '1800px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
+          <table className="w-full text-sm" style={{ minWidth: '2200px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
                 <th colSpan={5} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
-                <th colSpan={10} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
+                <th colSpan={14} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
                 <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
@@ -832,6 +863,18 @@ export function QuoteForm() {
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
                   Margin £
+                </th>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '60px', minWidth: '60px' }}>
+                  GPA %
+                </th>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
+                  GPA £
+                </th>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
+                  Profit £
+                </th>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '75px', minWidth: '75px' }}>
+                  True %
                 </th>
                 <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
                   Currency
@@ -889,7 +932,7 @@ export function QuoteForm() {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={16} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={20} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -921,7 +964,7 @@ export function QuoteForm() {
                           </button>
                         </div>
                       </td>
-                      <td colSpan={17} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                      <td colSpan={21} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -949,6 +992,12 @@ export function QuoteForm() {
                 const deliveryCostGBP = calculateDeliveryCostGBP(item.supplierDeliveryCost, item.exchangeRate);
                 const currencySymbol = getCurrencySymbol(item.purchasingCurrency);
                 const isLoadingRate = loadingExchangeRates.has(item.id);
+                // GPA calculations
+                const gpaAmount = totalNetCostGBP * (item.gpa / 100); // GPA rebate on total net cost
+                const totalMarginForQty = marginAmount * item.quantity; // Total margin for quantity
+                const totalProfit = totalMarginForQty + gpaAmount; // Margin + GPA
+                const lineRevenue = item.quantity * item.unitPrice;
+                const trueMarginPercent = lineRevenue > 0 ? (totalProfit / lineRevenue) * 100 : 0;
 
                 return (
                   <tr
@@ -1029,6 +1078,16 @@ export function QuoteForm() {
                     </td>
                     {/* Margin £ */}
                     <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{marginAmount.toFixed(2)}</td>
+                    {/* GPA % */}
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '60px' }}>
+                      <input type="number" min="0" max="100" step="0.1" value={item.gpa || ''} onChange={(e) => updateRow(item.id, 'gpa', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
+                    </td>
+                    {/* GPA £ */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{gpaAmount.toFixed(2)}</td>
+                    {/* Total Profit £ */}
+                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: '#fefce8', color: totalProfit >= 0 ? '#166534' : '#dc2626' }}>£{totalProfit.toFixed(2)}</td>
+                    {/* True Margin % */}
+                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: trueMarginPercent >= 20 ? '#dcfce7' : trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2', color: trueMarginPercent >= 20 ? '#166534' : trueMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>{trueMarginPercent.toFixed(1)}%</td>
                     {/* Purchasing Currency */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
                       <select
