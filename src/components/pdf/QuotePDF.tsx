@@ -116,12 +116,13 @@ const styles = StyleSheet.create({
   tableHeader: {
     flexDirection: 'row',
     backgroundColor: colors.darkGreen,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
   },
   tableHeaderText: {
     color: colors.white,
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: 'bold',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -130,36 +131,56 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderBottomWidth: 1,
     borderBottomColor: colors.lightGrey,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    minHeight: 45,
     alignItems: 'center',
   },
   tableRowAlt: {
     backgroundColor: '#fafafa',
   },
+  // Column widths with image
+  colImage: {
+    width: '10%',
+    paddingRight: 8,
+  },
   colNum: {
-    width: '8%',
+    width: '6%',
     color: colors.black,
   },
   colProduct: {
-    width: '42%',
+    width: '34%',
     color: colors.black,
+    paddingRight: 8,
   },
   colQuantity: {
-    width: '15%',
+    width: '12%',
     textAlign: 'right',
     color: colors.black,
   },
   colUnitPrice: {
-    width: '17%',
+    width: '18%',
     textAlign: 'right',
     color: colors.black,
   },
   colTotal: {
-    width: '18%',
+    width: '20%',
     textAlign: 'right',
     color: colors.black,
+  },
+
+  // Product thumbnail
+  productImage: {
+    width: 35,
+    height: 35,
+    objectFit: 'cover',
+    borderRadius: 2,
+  },
+  imagePlaceholder: {
+    width: 35,
+    height: 35,
+    backgroundColor: '#f3f4f6',
+    borderRadius: 2,
   },
 
   // Totals section
@@ -323,6 +344,7 @@ export function QuotePDF({ data }: QuotePDFProps) {
         {/* Line Items Table */}
         <View style={styles.table}>
           <View style={styles.tableHeader}>
+            <View style={styles.colImage} />
             <Text style={[styles.tableHeaderText, styles.colNum]}>#</Text>
             <Text style={[styles.tableHeaderText, styles.colProduct]}>Description</Text>
             <Text style={[styles.tableHeaderText, styles.colQuantity]}>Qty</Text>
@@ -338,6 +360,13 @@ export function QuotePDF({ data }: QuotePDFProps) {
                 index % 2 === 1 ? styles.tableRowAlt : {}
               ]}
             >
+              <View style={styles.colImage}>
+                {item.image ? (
+                  <Image style={styles.productImage} src={item.image} />
+                ) : (
+                  <View style={styles.imagePlaceholder} />
+                )}
+              </View>
               <Text style={styles.colNum}>{index + 1}</Text>
               <Text style={styles.colProduct}>{item.productName || '-'}</Text>
               <Text style={styles.colQuantity}>{item.quantity}</Text>

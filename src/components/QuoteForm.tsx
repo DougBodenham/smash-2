@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { pdf } from '@react-pdf/renderer';
 import { QuoteData, LineItem } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
+import Image from 'next/image';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
@@ -26,6 +27,94 @@ const generateReferenceNumber = (): string => {
 
   return `TFP-QUOTE-${counter.toString().padStart(3, '0')}`;
 };
+
+// Image upload button component
+function ImageUploadButton({
+  itemId,
+  currentImage,
+  onImageChange
+}: {
+  itemId: string;
+  currentImage?: string;
+  onImageChange: (id: string, image: string | undefined) => void;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      alert('Please select an image file (PNG or JPG)');
+      return;
+    }
+
+    // Convert to base64
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const base64 = event.target?.result as string;
+      onImageChange(itemId, base64);
+    };
+    reader.readAsDataURL(file);
+
+    // Reset input so same file can be selected again
+    e.target.value = '';
+  };
+
+  const handleRemoveImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onImageChange(itemId, undefined);
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/jpg"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {currentImage ? (
+        <div className="relative group">
+          <div
+            className="w-10 h-10 rounded border border-gray-200 overflow-hidden cursor-pointer"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Image
+              src={currentImage}
+              alt="Product"
+              width={40}
+              height={40}
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleRemoveImage}
+            className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+            title="Remove image"
+          >
+            ×
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="w-10 h-10 rounded border border-dashed border-gray-300 flex items-center justify-center text-gray-400 hover:border-gray-400 hover:text-gray-500 transition-colors"
+          title="Add product image"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function QuoteForm() {
   const [quoteData, setQuoteData] = useState<QuoteData>({
@@ -53,6 +142,15 @@ export function QuoteForm() {
       ...prev,
       lineItems: prev.lineItems.map((item) =>
         item.id === id ? { ...item, [field]: value } : item
+      ),
+    }));
+  };
+
+  const updateLineItemImage = (id: string, image: string | undefined) => {
+    setQuoteData((prev) => ({
+      ...prev,
+      lineItems: prev.lineItems.map((item) =>
+        item.id === id ? { ...item, image } : item
       ),
     }));
   };
@@ -142,9 +240,7 @@ export function QuoteForm() {
               value={quoteData.clientName}
               onChange={(e) => updateField('clientName', e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
-              style={{
-                outline: 'none',
-              }}
+              style={{ outline: 'none' }}
               onFocus={(e) => {
                 e.target.style.borderColor = '#285742';
                 e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -212,10 +308,7 @@ export function QuoteForm() {
             type="button"
             onClick={addLineItem}
             className="px-4 py-2 text-sm font-medium rounded-md transition-colors"
-            style={{
-              color: '#285742',
-              backgroundColor: 'transparent',
-            }}
+            style={{ color: '#285742', backgroundColor: 'transparent' }}
             onMouseOver={(e) => {
               e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)';
             }}
@@ -231,24 +324,34 @@ export function QuoteForm() {
           <table className="w-full">
             <thead>
               <tr style={{ borderBottom: '2px solid #285742' }}>
+                <th className="text-left py-3 px-2 text-sm font-medium w-14" style={{ color: '#263c56' }}>
+                  Image
+                </th>
                 <th className="text-left py-3 px-2 text-sm font-medium" style={{ color: '#263c56' }}>
                   Product Name
                 </th>
                 <th className="text-right py-3 px-2 text-sm font-medium w-24" style={{ color: '#263c56' }}>
-                  Quantity
+                  Qty
                 </th>
-                <th className="text-right py-3 px-2 text-sm font-medium w-32" style={{ color: '#263c56' }}>
-                  Unit Price (£)
+                <th className="text-right py-3 px-2 text-sm font-medium w-28" style={{ color: '#263c56' }}>
+                  Unit Price
                 </th>
-                <th className="text-right py-3 px-2 text-sm font-medium w-32" style={{ color: '#263c56' }}>
+                <th className="text-right py-3 px-2 text-sm font-medium w-28" style={{ color: '#263c56' }}>
                   Total
                 </th>
-                <th className="w-12"></th>
+                <th className="w-10"></th>
               </tr>
             </thead>
             <tbody>
               {quoteData.lineItems.map((item) => (
                 <tr key={item.id} className="border-b border-gray-100">
+                  <td className="py-2 px-2">
+                    <ImageUploadButton
+                      itemId={item.id}
+                      currentImage={item.image}
+                      onImageChange={updateLineItemImage}
+                    />
+                  </td>
                   <td className="py-2 px-2">
                     <input
                       type="text"
@@ -272,7 +375,7 @@ export function QuoteForm() {
                       min="1"
                       value={item.quantity}
                       onChange={(e) => updateLineItem(item.id, 'quantity', parseInt(e.target.value) || 0)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-right transition-colors"
+                      className="w-full px-2 py-2 border border-gray-300 rounded-md text-right transition-colors"
                       onFocus={(e) => {
                         e.target.style.borderColor = '#285742';
                         e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -290,7 +393,7 @@ export function QuoteForm() {
                       step="0.01"
                       value={item.unitPrice}
                       onChange={(e) => updateLineItem(item.id, 'unitPrice', parseFloat(e.target.value) || 0)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-right transition-colors"
+                      className="w-full px-2 py-2 border border-gray-300 rounded-md text-right transition-colors"
                       onFocus={(e) => {
                         e.target.style.borderColor = '#285742';
                         e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -352,10 +455,7 @@ export function QuoteForm() {
           onClick={generatePDF}
           disabled={isGenerating}
           className="px-6 py-3 font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          style={{
-            backgroundColor: '#285742',
-            color: '#ffffff',
-          }}
+          style={{ backgroundColor: '#285742', color: '#ffffff' }}
           onMouseOver={(e) => {
             if (!isGenerating) {
               e.currentTarget.style.backgroundColor = '#1e4433';

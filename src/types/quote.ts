@@ -3,6 +3,7 @@ export interface LineItem {
   productName: string;
   quantity: number;
   unitPrice: number;
+  image?: string; // Base64 data URL for product image
 }
 
 export interface QuoteData {
