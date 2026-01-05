@@ -4,6 +4,10 @@ export interface LineItem {
   quantity: number;
   unitPrice: number;
   image?: string; // Base64 data URL for product image
+  // Internal pricing fields (not shown on PDF)
+  listPrice: number;      // Manufacturer's list price
+  discount: number;       // Trade discount percentage
+  margin: number;         // TFP margin percentage
 }
 
 export interface Address {
