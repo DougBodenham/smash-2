@@ -488,7 +488,7 @@ export function QuoteForm() {
                   Image
                 </th>
                 <th className="text-left py-3 px-2 text-sm font-medium" style={{ color: '#263c56' }}>
-                  Product Name
+                  Description
                 </th>
                 <th className="text-right py-3 px-2 text-sm font-medium w-24" style={{ color: '#263c56' }}>
                   Qty
@@ -512,12 +512,12 @@ export function QuoteForm() {
                       onImageChange={updateLineItemImage}
                     />
                   </td>
-                  <td className="py-2 px-2">
-                    <input
-                      type="text"
+                  <td className="py-2 px-2 align-top">
+                    <textarea
                       value={item.productName}
                       onChange={(e) => updateLineItem(item.id, 'productName', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors resize-none"
+                      rows={2}
                       onFocus={(e) => {
                         e.target.style.borderColor = '#285742';
                         e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -526,7 +526,7 @@ export function QuoteForm() {
                         e.target.style.borderColor = '#d1d5db';
                         e.target.style.boxShadow = 'none';
                       }}
-                      placeholder="Product name"
+                      placeholder="Product description (press Enter for new lines)"
                     />
                   </td>
                   <td className="py-2 px-2">

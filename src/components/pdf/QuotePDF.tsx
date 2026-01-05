@@ -15,7 +15,7 @@ const colors = {
 const styles = StyleSheet.create({
   page: {
     padding: 40,
-    paddingBottom: 120,
+    paddingBottom: 80, // Space for fixed footer
     fontFamily: 'Helvetica',
     fontSize: 9,
     color: colors.black,
@@ -160,41 +160,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderBottomWidth: 1,
     borderBottomColor: colors.lightGrey,
-    paddingVertical: 6,
+    paddingVertical: 8,
     paddingHorizontal: 6,
-    minHeight: 75,
-    alignItems: 'center',
+    minHeight: 50,
+    alignItems: 'flex-start',
   },
   tableRowAlt: {
     backgroundColor: '#fafafa',
   },
-  // Column widths - adjusted for larger images
+  // Column widths - adjusted for images
   colImage: {
     width: '14%',
     paddingRight: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   colNum: {
     width: '5%',
     color: colors.black,
     fontSize: 8,
+    paddingTop: 2,
   },
   colProduct: {
     width: '31%',
     color: colors.black,
     fontSize: 8,
     paddingRight: 6,
+    paddingTop: 2,
   },
   colQuantity: {
     width: '10%',
     textAlign: 'right',
     color: colors.black,
     fontSize: 8,
+    paddingTop: 2,
   },
   colUnitPrice: {
     width: '18%',
     textAlign: 'right',
     color: colors.black,
     fontSize: 8,
+    paddingTop: 2,
   },
   colTotal: {
     width: '22%',
@@ -202,20 +208,33 @@ const styles = StyleSheet.create({
     color: colors.black,
     fontSize: 8,
     fontWeight: 'bold',
+    paddingTop: 2,
   },
 
-  // Product thumbnail - larger (doubled from 35 to 70)
-  productImage: {
+  // Product thumbnail - maintain aspect ratio
+  productImageContainer: {
     width: 60,
     height: 60,
-    objectFit: 'cover',
-    borderRadius: 3,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  productImage: {
+    maxWidth: 60,
+    maxHeight: 60,
+    objectFit: 'contain',
   },
   imagePlaceholder: {
     width: 60,
     height: 60,
     backgroundColor: '#f3f4f6',
     borderRadius: 3,
+  },
+
+  // Description text with line breaks
+  descriptionText: {
+    fontSize: 8,
+    color: colors.black,
+    lineHeight: 1.4,
   },
 
   // Totals section
@@ -268,10 +287,7 @@ const styles = StyleSheet.create({
 
   // Standard Considerations (Terms)
   termsSection: {
-    position: 'absolute',
-    bottom: 70,
-    left: 40,
-    right: 40,
+    marginTop: 20,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.lightGrey,
@@ -290,26 +306,39 @@ const styles = StyleSheet.create({
     lineHeight: 1.5,
   },
 
-  // Page footer - two lines
+  // Fixed footer on every page
   footer: {
     position: 'absolute',
-    bottom: 25,
+    bottom: 20,
     left: 40,
     right: 40,
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: colors.lightGrey,
   },
+  footerContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  footerLeft: {
+    flex: 1,
+  },
   footerLine1: {
     fontSize: 6,
     color: colors.grey,
-    textAlign: 'center',
-    marginBottom: 3,
+    marginBottom: 2,
   },
   footerLine2: {
     fontSize: 6,
     color: colors.grey,
-    textAlign: 'center',
+  },
+  footerRight: {
+    marginLeft: 20,
+  },
+  pageNumber: {
+    fontSize: 7,
+    color: colors.grey,
   },
 });
 
@@ -323,6 +352,20 @@ function formatAddress(address: Address): string[] {
   if (cityPostcode) lines.push(cityPostcode);
   if (address.country) lines.push(address.country);
   return lines;
+}
+
+// Helper to render multi-line text
+function MultiLineText({ text, style }: { text: string; style: typeof styles.descriptionText }) {
+  const lines = text.split('\n');
+  return (
+    <View>
+      {lines.map((line, index) => (
+        <Text key={index} style={style}>
+          {line || ' '}
+        </Text>
+      ))}
+    </View>
+  );
 }
 
 interface QuotePDFProps {
@@ -349,9 +392,34 @@ export function QuotePDF({ data }: QuotePDFProps) {
   const vat = subtotal * 0.2;
   const grandTotal = subtotal + vat;
 
+  // Fixed footer component that appears on every page
+  const PageFooter = () => (
+    <View style={styles.footer} fixed>
+      <View style={styles.footerContent}>
+        <View style={styles.footerLeft}>
+          <Text style={styles.footerLine1}>
+            The Furniture Practice Ltd | t: 020 75495454 | 31 Pear Tree Street, London, EC1V 3AG, United Kingdom | finance@thefurniturepractice.com
+          </Text>
+          <Text style={styles.footerLine2}>
+            Registered in England and Wales. Reg 03470956 | VAT No: 707330755 | EORI No: GB707330755000
+          </Text>
+        </View>
+        <View style={styles.footerRight}>
+          <Text
+            style={styles.pageNumber}
+            render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
+          />
+        </View>
+      </View>
+    </View>
+  );
+
   return (
     <Document>
       <Page size="A4" style={styles.page}>
+        {/* Fixed footer on every page */}
+        <PageFooter />
+
         {/* Header with Logo and Quote Info */}
         <View style={styles.header}>
           <Image style={styles.logo} src="/tfp-logo.png" />
@@ -457,16 +525,21 @@ export function QuotePDF({ data }: QuotePDFProps) {
                 styles.tableRow,
                 index % 2 === 1 ? styles.tableRowAlt : {}
               ]}
+              wrap={false}
             >
               <View style={styles.colImage}>
                 {item.image ? (
-                  <Image style={styles.productImage} src={item.image} />
+                  <View style={styles.productImageContainer}>
+                    <Image style={styles.productImage} src={item.image} />
+                  </View>
                 ) : (
                   <View style={styles.imagePlaceholder} />
                 )}
               </View>
               <Text style={styles.colNum}>{index + 1}</Text>
-              <Text style={styles.colProduct}>{item.productName || '-'}</Text>
+              <View style={styles.colProduct}>
+                <MultiLineText text={item.productName || '-'} style={styles.descriptionText} />
+              </View>
               <Text style={styles.colQuantity}>{item.quantity}</Text>
               <Text style={styles.colUnitPrice}>{formatCurrency(item.unitPrice)}</Text>
               <Text style={styles.colTotal}>
@@ -495,7 +568,7 @@ export function QuotePDF({ data }: QuotePDFProps) {
         </View>
 
         {/* Standard Considerations */}
-        <View style={styles.termsSection}>
+        <View style={styles.termsSection} wrap={false}>
           <Text style={styles.termsTitle}>Standard Considerations</Text>
           <Text style={styles.termsText}>
             All prices are in GBP and are exclusive of VAT{'\n'}
@@ -508,16 +581,6 @@ export function QuotePDF({ data }: QuotePDFProps) {
             This quotation is valid for 30 days from date of quotation.{'\n'}
             E & OE.{'\n'}
             Only the products identified with an asterisk * on this document are FSC® certified (FSC Mix 70% TT-COC-007787/ licence number FSC-C175566)
-          </Text>
-        </View>
-
-        {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={styles.footerLine1}>
-            The Furniture Practice Ltd | t: 020 75495454 | 31 Pear Tree Street, London, EC1V 3AG, United Kingdom | finance@thefurniturepractice.com
-          </Text>
-          <Text style={styles.footerLine2}>
-            Registered in England and Wales. Reg 03470956 | VAT No: 707330755 | EORI No: GB707330755000
           </Text>
         </View>
       </Page>
