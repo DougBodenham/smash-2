@@ -15,6 +15,8 @@ export interface SubheadingRow {
 }
 
 export type PurchasingCurrency = 'GBP' | 'USD' | 'EUR' | 'INR';
+export type SellingCurrency = 'GBP' | 'USD' | 'EUR' | 'INR';
+export type TFPSubsidiary = 'TFP Limited' | 'TFP BV' | 'TFP LLC' | 'TFP India';
 
 export interface LineItemRow {
   id: string;
@@ -66,6 +68,8 @@ export interface TFPContact {
 
 export interface QuoteData {
   referenceNumber: string;
+  subsidiary: TFPSubsidiary;
+  sellingCurrency: SellingCurrency;
   clientName: string;
   projectName: string;
   quoteDate: string;

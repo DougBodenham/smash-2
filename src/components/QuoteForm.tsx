@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { pdf } from '@react-pdf/renderer';
-import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency } from '@/types/quote';
+import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency, SellingCurrency, TFPSubsidiary } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
 import { PRODUCT_CATEGORIES } from '@/config/categories';
 import Image from 'next/image';
@@ -44,6 +44,22 @@ const emptyLineItem = (): LineItemRow => ({
 
 // Currency options for dropdown
 const CURRENCY_OPTIONS: { value: PurchasingCurrency; label: string; symbol: string }[] = [
+  { value: 'GBP', label: 'GBP', symbol: '£' },
+  { value: 'USD', label: 'USD', symbol: '$' },
+  { value: 'EUR', label: 'EUR', symbol: '€' },
+  { value: 'INR', label: 'INR', symbol: '₹' },
+];
+
+// Subsidiary options
+const SUBSIDIARY_OPTIONS: { value: TFPSubsidiary; label: string; defaultCurrency: SellingCurrency }[] = [
+  { value: 'TFP Limited', label: 'TFP Limited', defaultCurrency: 'GBP' },
+  { value: 'TFP BV', label: 'TFP BV', defaultCurrency: 'EUR' },
+  { value: 'TFP LLC', label: 'TFP LLC', defaultCurrency: 'USD' },
+  { value: 'TFP India', label: 'TFP India', defaultCurrency: 'INR' },
+];
+
+// Selling currency options (same as purchasing but for quote output)
+const SELLING_CURRENCY_OPTIONS: { value: SellingCurrency; label: string; symbol: string }[] = [
   { value: 'GBP', label: 'GBP', symbol: '£' },
   { value: 'USD', label: 'USD', symbol: '$' },
   { value: 'EUR', label: 'EUR', symbol: '€' },
@@ -330,7 +346,7 @@ function CategoryCombobox({
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-72 max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg">
+        <div className="absolute z-50 mt-1 w-80 max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg">
           {Object.keys(groupedCategories).length === 0 ? (
             <div className="px-3 py-2 text-sm text-gray-500">No matching categories</div>
           ) : (
@@ -346,7 +362,7 @@ function CategoryCombobox({
                     onClick={() => handleSelect(cat)}
                     className={`w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors ${value === cat ? 'bg-green-50 text-green-700' : ''}`}
                   >
-                    {cat.split(' - ')[1]}
+                    {cat}
                   </button>
                 ))}
               </div>
@@ -445,6 +461,8 @@ function ImageUploadButton({
 export function QuoteForm() {
   const [quoteData, setQuoteData] = useState<QuoteData>({
     referenceNumber: '',
+    subsidiary: 'TFP Limited',
+    sellingCurrency: 'GBP',
     clientName: '',
     projectName: '',
     quoteDate: new Date().toISOString().split('T')[0],
@@ -490,6 +508,16 @@ export function QuoteForm() {
     setQuoteData((prev) => ({
       ...prev,
       tfpContact: { ...prev.tfpContact, [field]: value },
+    }));
+  };
+
+  // Handle subsidiary change - also updates default selling currency
+  const handleSubsidiaryChange = (subsidiary: TFPSubsidiary) => {
+    const defaultCurrency = SUBSIDIARY_OPTIONS.find(s => s.value === subsidiary)?.defaultCurrency || 'GBP';
+    setQuoteData((prev) => ({
+      ...prev,
+      subsidiary,
+      sellingCurrency: defaultCurrency,
     }));
   };
 
@@ -757,7 +785,37 @@ export function QuoteForm() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+              Subsidiary
+            </label>
+            <select
+              value={quoteData.subsidiary}
+              onChange={(e) => handleSubsidiaryChange(e.target.value as TFPSubsidiary)}
+              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
+              style={{ cursor: 'pointer' }}
+            >
+              {SUBSIDIARY_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+              Selling Currency
+            </label>
+            <select
+              value={quoteData.sellingCurrency}
+              onChange={(e) => updateField('sellingCurrency', e.target.value)}
+              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
+              style={{ cursor: 'pointer' }}
+            >
+              {SELLING_CURRENCY_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
           <FormInput
             label="Client Name"
             value={quoteData.clientName}
@@ -989,6 +1047,9 @@ export function QuoteForm() {
                   Category
                 </th>
                 {/* Internal pricing columns */}
+                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '80px', minWidth: '80px' }}>
+                  Purchase Ccy
+                </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   List Price
                 </th>
@@ -997,6 +1058,9 @@ export function QuoteForm() {
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Net Price
+                </th>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
+                  Exch Rate
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
                   Margin %
@@ -1015,12 +1079,6 @@ export function QuoteForm() {
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '75px', minWidth: '75px' }}>
                   True %
-                </th>
-                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
-                  Currency
-                </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
-                  Exch Rate
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
                   Net Cost £
@@ -1225,33 +1283,7 @@ export function QuoteForm() {
                         onChange={(value) => updateRow(item.id, 'category', value)}
                       />
                     </td>
-                    {/* List Price */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
-                      <input type="number" min="0" step="0.01" value={item.listPrice || ''} onChange={(e) => updateRow(item.id, 'listPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0.00" />
-                    </td>
-                    {/* Discount % */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
-                      <input type="number" min="0" max="100" step="0.1" value={item.discount || ''} onChange={(e) => updateRow(item.id, 'discount', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
-                    </td>
-                    {/* Net Price */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{currencySymbol}{netPrice.toFixed(2)}</td>
-                    {/* Margin % */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
-                      <input type="number" min="0" max="99" step="0.1" value={item.margin || ''} onChange={(e) => updateRow(item.id, 'margin', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
-                    </td>
-                    {/* Margin £ */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{marginAmount.toFixed(2)}</td>
-                    {/* GPA % */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '60px' }}>
-                      <input type="number" min="0" max="100" step="0.1" value={item.gpa || ''} onChange={(e) => updateRow(item.id, 'gpa', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
-                    </td>
-                    {/* GPA £ */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{gpaAmount.toFixed(2)}</td>
-                    {/* Total Profit £ */}
-                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: '#fefce8', color: totalProfit >= 0 ? '#166534' : '#dc2626' }}>£{totalProfit.toFixed(2)}</td>
-                    {/* True Margin % */}
-                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: trueMarginPercent >= 20 ? '#dcfce7' : trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2', color: trueMarginPercent >= 20 ? '#166534' : trueMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>{trueMarginPercent.toFixed(1)}%</td>
-                    {/* Purchasing Currency */}
+                    {/* Purchase Currency */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
                       <select
                         value={item.purchasingCurrency}
@@ -1264,6 +1296,16 @@ export function QuoteForm() {
                         ))}
                       </select>
                     </td>
+                    {/* List Price */}
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
+                      <input type="number" min="0" step="0.01" value={item.listPrice || ''} onChange={(e) => updateRow(item.id, 'listPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0.00" />
+                    </td>
+                    {/* Discount % */}
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
+                      <input type="number" min="0" max="100" step="0.1" value={item.discount || ''} onChange={(e) => updateRow(item.id, 'discount', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
+                    </td>
+                    {/* Net Price */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{currencySymbol}{netPrice.toFixed(2)}</td>
                     {/* Exchange Rate */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '100px' }}>
                       <div className="flex items-center gap-1">
@@ -1299,6 +1341,22 @@ export function QuoteForm() {
                         )}
                       </div>
                     </td>
+                    {/* Margin % */}
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
+                      <input type="number" min="0" max="99" step="0.1" value={item.margin || ''} onChange={(e) => updateRow(item.id, 'margin', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
+                    </td>
+                    {/* Margin £ */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{marginAmount.toFixed(2)}</td>
+                    {/* GPA % */}
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '60px' }}>
+                      <input type="number" min="0" max="100" step="0.1" value={item.gpa || ''} onChange={(e) => updateRow(item.id, 'gpa', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
+                    </td>
+                    {/* GPA £ */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{gpaAmount.toFixed(2)}</td>
+                    {/* Total Profit £ */}
+                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: '#fefce8', color: totalProfit >= 0 ? '#166534' : '#dc2626' }}>£{totalProfit.toFixed(2)}</td>
+                    {/* True Margin % */}
+                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: trueMarginPercent >= 20 ? '#dcfce7' : trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2', color: trueMarginPercent >= 20 ? '#166534' : trueMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>{trueMarginPercent.toFixed(1)}%</td>
                     {/* Total Net Cost (£) */}
                     <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{totalNetCostGBP.toFixed(2)}</td>
                     {/* Supplier Delivery Cost (in currency) */}
