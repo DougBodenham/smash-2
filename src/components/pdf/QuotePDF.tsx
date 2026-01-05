@@ -1,15 +1,15 @@
 'use client';
 
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 import { QuoteData } from '@/types/quote';
 
+// TFP Brand Colors
 const colors = {
-  primary: '#1a1a1a',
-  secondary: '#666666',
-  accent: '#2563eb',
-  border: '#e5e7eb',
-  headerBg: '#f8fafc',
-  tableBg: '#fafafa',
+  darkGreen: '#285742',
+  black: '#100c08',
+  grey: '#6b7280',
+  lightGrey: '#e5e5e5',
+  white: '#ffffff',
 };
 
 const styles = StyleSheet.create({
@@ -17,44 +17,37 @@ const styles = StyleSheet.create({
     padding: 50,
     fontFamily: 'Helvetica',
     fontSize: 10,
-    color: colors.primary,
+    color: colors.black,
+    backgroundColor: colors.white,
   },
 
-  // Header with logo placeholder
+  // Header with logo
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: 40,
     paddingBottom: 20,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.primary,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.lightGrey,
   },
-  logoPlaceholder: {
-    width: 120,
-    height: 50,
-    backgroundColor: '#f3f4f6',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderStyle: 'dashed',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  logoText: {
-    fontSize: 8,
-    color: colors.secondary,
+  logo: {
+    width: 140,
+    height: 'auto',
+    objectFit: 'contain',
   },
   companyInfo: {
     textAlign: 'right',
   },
   companyName: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
-    letterSpacing: 2,
+    color: colors.darkGreen,
+    letterSpacing: 1,
   },
   companyTagline: {
     fontSize: 9,
-    color: colors.secondary,
+    color: colors.grey,
     marginTop: 2,
   },
 
@@ -68,23 +61,21 @@ const styles = StyleSheet.create({
   quoteTitle: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: colors.primary,
+    color: colors.black,
   },
   referenceBox: {
-    backgroundColor: colors.headerBg,
     padding: 12,
-    borderRadius: 4,
   },
   referenceLabel: {
     fontSize: 8,
-    color: colors.secondary,
+    color: colors.grey,
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
   referenceNumber: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: colors.accent,
+    color: colors.darkGreen,
     marginTop: 2,
   },
 
@@ -99,21 +90,22 @@ const styles = StyleSheet.create({
   },
   detailsTitle: {
     fontSize: 8,
-    color: colors.secondary,
+    color: colors.grey,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 8,
     paddingBottom: 4,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.lightGrey,
   },
   detailsLabel: {
     fontSize: 8,
-    color: colors.secondary,
+    color: colors.grey,
     marginTop: 8,
   },
   detailsValue: {
     fontSize: 11,
+    color: colors.black,
     marginTop: 2,
   },
 
@@ -123,12 +115,12 @@ const styles = StyleSheet.create({
   },
   tableHeader: {
     flexDirection: 'row',
-    backgroundColor: colors.primary,
+    backgroundColor: colors.darkGreen,
     paddingVertical: 12,
     paddingHorizontal: 10,
   },
   tableHeaderText: {
-    color: '#ffffff',
+    color: colors.white,
     fontSize: 9,
     fontWeight: 'bold',
     textTransform: 'uppercase',
@@ -137,32 +129,37 @@ const styles = StyleSheet.create({
   tableRow: {
     flexDirection: 'row',
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.lightGrey,
     paddingVertical: 12,
     paddingHorizontal: 10,
     minHeight: 40,
     alignItems: 'center',
   },
   tableRowAlt: {
-    backgroundColor: colors.tableBg,
+    backgroundColor: '#fafafa',
   },
   colNum: {
     width: '8%',
+    color: colors.black,
   },
   colProduct: {
     width: '42%',
+    color: colors.black,
   },
   colQuantity: {
     width: '15%',
     textAlign: 'right',
+    color: colors.black,
   },
   colUnitPrice: {
     width: '17%',
     textAlign: 'right',
+    color: colors.black,
   },
   colTotal: {
     width: '18%',
     textAlign: 'right',
+    color: colors.black,
   },
 
   // Totals section
@@ -182,20 +179,21 @@ const styles = StyleSheet.create({
   },
   totalsDivider: {
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: colors.lightGrey,
   },
   totalsLabel: {
     fontSize: 10,
-    color: colors.secondary,
+    color: colors.grey,
   },
   totalsValue: {
     fontSize: 10,
+    color: colors.black,
     textAlign: 'right',
   },
   grandTotalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: colors.primary,
+    backgroundColor: colors.darkGreen,
     paddingVertical: 12,
     paddingHorizontal: 12,
     marginTop: 4,
@@ -203,12 +201,12 @@ const styles = StyleSheet.create({
   grandTotalLabel: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#ffffff',
+    color: colors.white,
   },
   grandTotalValue: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#ffffff',
+    color: colors.white,
     textAlign: 'right',
   },
 
@@ -220,20 +218,20 @@ const styles = StyleSheet.create({
     right: 50,
     paddingTop: 15,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: colors.lightGrey,
   },
   termsTitle: {
-    fontSize: 8,
+    fontSize: 7,
     fontWeight: 'bold',
-    color: colors.secondary,
+    color: colors.grey,
     textTransform: 'uppercase',
     letterSpacing: 1,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   termsText: {
-    fontSize: 8,
-    color: colors.secondary,
-    lineHeight: 1.5,
+    fontSize: 7,
+    color: colors.grey,
+    lineHeight: 1.4,
   },
 
   // Page footer
@@ -247,15 +245,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: colors.lightGrey,
   },
   footerText: {
-    fontSize: 8,
-    color: colors.secondary,
+    fontSize: 7,
+    color: colors.grey,
   },
   footerPage: {
-    fontSize: 8,
-    color: colors.secondary,
+    fontSize: 7,
+    color: colors.grey,
   },
 });
 
@@ -280,7 +278,7 @@ export function QuotePDF({ data }: QuotePDFProps) {
   };
 
   const subtotal = calculateSubtotal();
-  const vat = subtotal * 0.2; // 20% VAT
+  const vat = subtotal * 0.2;
   const grandTotal = subtotal + vat;
 
   return (
@@ -288,12 +286,9 @@ export function QuotePDF({ data }: QuotePDFProps) {
       <Page size="A4" style={styles.page}>
         {/* Header with Logo */}
         <View style={styles.header}>
-          <View style={styles.logoPlaceholder}>
-            <Text style={styles.logoText}>TFP LOGO</Text>
-          </View>
+          <Image style={styles.logo} src="/tfp-logo.png" />
           <View style={styles.companyInfo}>
-            <Text style={styles.companyName}>TFP</Text>
-            <Text style={styles.companyTagline}>The Furniture Practice</Text>
+            <Text style={styles.companyName}>THE FURNITURE PRACTICE</Text>
             <Text style={styles.companyTagline}>Global Furniture Consultancy</Text>
           </View>
         </View>
@@ -327,7 +322,6 @@ export function QuotePDF({ data }: QuotePDFProps) {
 
         {/* Line Items Table */}
         <View style={styles.table}>
-          {/* Table Header */}
           <View style={styles.tableHeader}>
             <Text style={[styles.tableHeaderText, styles.colNum]}>#</Text>
             <Text style={[styles.tableHeaderText, styles.colProduct]}>Description</Text>
@@ -336,7 +330,6 @@ export function QuotePDF({ data }: QuotePDFProps) {
             <Text style={[styles.tableHeaderText, styles.colTotal]}>Total</Text>
           </View>
 
-          {/* Table Rows */}
           {data.lineItems.map((item, index) => (
             <View
               key={item.id}
@@ -389,7 +382,7 @@ export function QuotePDF({ data }: QuotePDFProps) {
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.footerText}>
-            The Furniture Practice Ltd | info@tfp.com | +44 (0)20 1234 5678
+            The Furniture Practice Ltd | info@thefurniturepractice.com | +44 (0)20 1234 5678
           </Text>
           <Text style={styles.footerPage}>Page 1 of 1</Text>
         </View>

@@ -15,18 +15,15 @@ const emptyLineItem = (): LineItem => ({
 });
 
 const generateReferenceNumber = (): string => {
-  // Get the current counter from localStorage, or start at 1
   const storedCounter = typeof window !== 'undefined'
     ? localStorage.getItem('tfp_quote_counter')
     : null;
   const counter = storedCounter ? parseInt(storedCounter, 10) + 1 : 1;
 
-  // Save the new counter
   if (typeof window !== 'undefined') {
     localStorage.setItem('tfp_quote_counter', counter.toString());
   }
 
-  // Format as TFP-QUOTE-001, TFP-QUOTE-002, etc.
   return `TFP-QUOTE-${counter.toString().padStart(3, '0')}`;
 };
 
@@ -40,7 +37,6 @@ export function QuoteForm() {
   });
   const [isGenerating, setIsGenerating] = useState(false);
 
-  // Generate reference number on mount (client-side only)
   useEffect(() => {
     setQuoteData((prev) => ({
       ...prev,
@@ -109,23 +105,35 @@ export function QuoteForm() {
 
   return (
     <div className="max-w-4xl mx-auto p-6">
+      {/* Header */}
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900">TFP Quote Generator</h1>
-        <p className="text-gray-600 mt-1">The Furniture Practice</p>
+        <h1 className="text-3xl font-bold" style={{ color: '#100c08' }}>
+          Quote Generator
+        </h1>
+        <p className="mt-1" style={{ color: '#285742' }}>
+          The Furniture Practice
+        </p>
       </div>
 
+      {/* Quote Details Card */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
         <div className="flex justify-between items-start mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Quote Details</h2>
-          <div className="text-right">
-            <span className="text-xs text-gray-500 uppercase tracking-wide">Reference</span>
-            <p className="text-lg font-mono font-semibold text-blue-600">{quoteData.referenceNumber || '...'}</p>
+          <h2 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+            Quote Details
+          </h2>
+          <div className="text-right px-4 py-2 rounded" style={{ backgroundColor: '#e4e4ce' }}>
+            <span className="text-xs uppercase tracking-wide" style={{ color: '#263c56' }}>
+              Reference
+            </span>
+            <p className="text-lg font-mono font-semibold" style={{ color: '#285742' }}>
+              {quoteData.referenceNumber || '...'}
+            </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label htmlFor="clientName" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="clientName" className="block text-sm font-medium mb-1" style={{ color: '#263c56' }}>
               Client Name
             </label>
             <input
@@ -133,13 +141,24 @@ export function QuoteForm() {
               id="clientName"
               value={quoteData.clientName}
               onChange={(e) => updateField('clientName', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
+              style={{
+                outline: 'none',
+              }}
+              onFocus={(e) => {
+                e.target.style.borderColor = '#285742';
+                e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+              }}
+              onBlur={(e) => {
+                e.target.style.borderColor = '#d1d5db';
+                e.target.style.boxShadow = 'none';
+              }}
               placeholder="Enter client name"
             />
           </div>
 
           <div>
-            <label htmlFor="projectName" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="projectName" className="block text-sm font-medium mb-1" style={{ color: '#263c56' }}>
               Project Name
             </label>
             <input
@@ -147,13 +166,21 @@ export function QuoteForm() {
               id="projectName"
               value={quoteData.projectName}
               onChange={(e) => updateField('projectName', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
+              onFocus={(e) => {
+                e.target.style.borderColor = '#285742';
+                e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+              }}
+              onBlur={(e) => {
+                e.target.style.borderColor = '#d1d5db';
+                e.target.style.boxShadow = 'none';
+              }}
               placeholder="Enter project name"
             />
           </div>
 
           <div>
-            <label htmlFor="quoteDate" className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="quoteDate" className="block text-sm font-medium mb-1" style={{ color: '#263c56' }}>
               Quote Date
             </label>
             <input
@@ -161,19 +188,40 @@ export function QuoteForm() {
               id="quoteDate"
               value={quoteData.quoteDate}
               onChange={(e) => updateField('quoteDate', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
+              onFocus={(e) => {
+                e.target.style.borderColor = '#285742';
+                e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+              }}
+              onBlur={(e) => {
+                e.target.style.borderColor = '#d1d5db';
+                e.target.style.boxShadow = 'none';
+              }}
             />
           </div>
         </div>
       </div>
 
+      {/* Line Items Card */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Line Items</h2>
+          <h2 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+            Line Items
+          </h2>
           <button
             type="button"
             onClick={addLineItem}
-            className="px-4 py-2 text-sm font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
+            className="px-4 py-2 text-sm font-medium rounded-md transition-colors"
+            style={{
+              color: '#285742',
+              backgroundColor: 'transparent',
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)';
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
           >
             + Add Item
           </button>
@@ -182,11 +230,19 @@ export function QuoteForm() {
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr className="border-b border-gray-200">
-                <th className="text-left py-3 px-2 text-sm font-medium text-gray-700">Product Name</th>
-                <th className="text-right py-3 px-2 text-sm font-medium text-gray-700 w-24">Quantity</th>
-                <th className="text-right py-3 px-2 text-sm font-medium text-gray-700 w-32">Unit Price (£)</th>
-                <th className="text-right py-3 px-2 text-sm font-medium text-gray-700 w-32">Total</th>
+              <tr style={{ borderBottom: '2px solid #285742' }}>
+                <th className="text-left py-3 px-2 text-sm font-medium" style={{ color: '#263c56' }}>
+                  Product Name
+                </th>
+                <th className="text-right py-3 px-2 text-sm font-medium w-24" style={{ color: '#263c56' }}>
+                  Quantity
+                </th>
+                <th className="text-right py-3 px-2 text-sm font-medium w-32" style={{ color: '#263c56' }}>
+                  Unit Price (£)
+                </th>
+                <th className="text-right py-3 px-2 text-sm font-medium w-32" style={{ color: '#263c56' }}>
+                  Total
+                </th>
                 <th className="w-12"></th>
               </tr>
             </thead>
@@ -198,7 +254,15 @@ export function QuoteForm() {
                       type="text"
                       value={item.productName}
                       onChange={(e) => updateLineItem(item.id, 'productName', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors"
+                      onFocus={(e) => {
+                        e.target.style.borderColor = '#285742';
+                        e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                      }}
+                      onBlur={(e) => {
+                        e.target.style.borderColor = '#d1d5db';
+                        e.target.style.boxShadow = 'none';
+                      }}
                       placeholder="Product name"
                     />
                   </td>
@@ -208,7 +272,15 @@ export function QuoteForm() {
                       min="1"
                       value={item.quantity}
                       onChange={(e) => updateLineItem(item.id, 'quantity', parseInt(e.target.value) || 0)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-right focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-right transition-colors"
+                      onFocus={(e) => {
+                        e.target.style.borderColor = '#285742';
+                        e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                      }}
+                      onBlur={(e) => {
+                        e.target.style.borderColor = '#d1d5db';
+                        e.target.style.boxShadow = 'none';
+                      }}
                     />
                   </td>
                   <td className="py-2 px-2">
@@ -218,10 +290,18 @@ export function QuoteForm() {
                       step="0.01"
                       value={item.unitPrice}
                       onChange={(e) => updateLineItem(item.id, 'unitPrice', parseFloat(e.target.value) || 0)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-right focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-right transition-colors"
+                      onFocus={(e) => {
+                        e.target.style.borderColor = '#285742';
+                        e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                      }}
+                      onBlur={(e) => {
+                        e.target.style.borderColor = '#d1d5db';
+                        e.target.style.boxShadow = 'none';
+                      }}
                     />
                   </td>
-                  <td className="py-2 px-2 text-right font-medium text-gray-900">
+                  <td className="py-2 px-2 text-right font-medium" style={{ color: '#100c08' }}>
                     £{(item.quantity * item.unitPrice).toFixed(2)}
                   </td>
                   <td className="py-2 px-2">
@@ -243,30 +323,47 @@ export function QuoteForm() {
           </table>
         </div>
 
+        {/* Totals */}
         <div className="flex justify-end mt-4 pt-4 border-t border-gray-200">
           <div className="w-64 space-y-2">
             <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Subtotal:</span>
-              <span className="font-medium">£{subtotal.toFixed(2)}</span>
+              <span style={{ color: '#6b7280' }}>Subtotal:</span>
+              <span className="font-medium" style={{ color: '#100c08' }}>£{subtotal.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-600">VAT (20%):</span>
-              <span className="font-medium">£{vat.toFixed(2)}</span>
+              <span style={{ color: '#6b7280' }}>VAT (20%):</span>
+              <span className="font-medium" style={{ color: '#100c08' }}>£{vat.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between pt-2 border-t border-gray-200">
-              <span className="text-gray-900 font-semibold">Total:</span>
-              <span className="text-xl font-bold text-gray-900">£{total.toFixed(2)}</span>
+            <div
+              className="flex justify-between pt-2 mt-2 rounded px-2 py-2"
+              style={{ backgroundColor: '#e4e4ce' }}
+            >
+              <span className="font-semibold" style={{ color: '#263c56' }}>Total:</span>
+              <span className="text-xl font-bold" style={{ color: '#285742' }}>£{total.toFixed(2)}</span>
             </div>
           </div>
         </div>
       </div>
 
+      {/* Generate Button */}
       <div className="flex justify-end">
         <button
           type="button"
           onClick={generatePDF}
           disabled={isGenerating}
-          className="px-6 py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="px-6 py-3 font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          style={{
+            backgroundColor: '#285742',
+            color: '#ffffff',
+          }}
+          onMouseOver={(e) => {
+            if (!isGenerating) {
+              e.currentTarget.style.backgroundColor = '#1e4433';
+            }
+          }}
+          onMouseOut={(e) => {
+            e.currentTarget.style.backgroundColor = '#285742';
+          }}
         >
           {isGenerating ? (
             <span className="flex items-center gap-2">
