@@ -1,7 +1,7 @@
 'use client';
 
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
-import { QuoteData, Address } from '@/types/quote';
+import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address } from '@/types/quote';
 
 // TFP Brand Colors
 const colors = {
@@ -203,12 +203,53 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   colTotal: {
-    width: '22%',
+    width: '18%',
     textAlign: 'right',
     color: colors.black,
     fontSize: 8,
     fontWeight: 'bold',
     paddingTop: 2,
+  },
+  colJobNumber: {
+    width: '10%',
+    color: colors.grey,
+    fontSize: 7,
+    paddingTop: 2,
+  },
+
+  // Heading row
+  headingRow: {
+    flexDirection: 'row',
+    backgroundColor: colors.darkGreen,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    marginTop: 8,
+    marginBottom: 2,
+  },
+  headingText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  headingJobNumber: {
+    color: colors.white,
+    fontSize: 9,
+    width: 60,
+    marginRight: 10,
+  },
+
+  // Subheading row
+  subheadingRow: {
+    flexDirection: 'row',
+    backgroundColor: '#e4e4ce',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginBottom: 2,
+  },
+  subheadingText: {
+    color: '#263c56',
+    fontSize: 9,
+    fontWeight: 'bold',
   },
 
   // Product thumbnail - maintain aspect ratio
@@ -378,10 +419,9 @@ export function QuotePDF({ data }: QuotePDFProps) {
   };
 
   const calculateSubtotal = () => {
-    return data.lineItems.reduce(
-      (sum, item) => sum + calculateLineTotal(item.quantity, item.unitPrice),
-      0
-    );
+    return data.rows
+      .filter((row): row is LineItemRow => row.type === 'lineItem')
+      .reduce((sum, item) => sum + calculateLineTotal(item.quantity, item.unitPrice), 0);
   };
 
   const formatCurrency = (amount: number) => {
@@ -507,9 +547,10 @@ export function QuotePDF({ data }: QuotePDFProps) {
           </View>
         </View>
 
-        {/* Line Items Table */}
+        {/* Quote Items Table */}
         <View style={styles.table}>
           <View style={styles.tableHeader}>
+            <Text style={[styles.tableHeaderText, styles.colJobNumber]}>Job #</Text>
             <View style={styles.colImage} />
             <Text style={[styles.tableHeaderText, styles.colNum]}>#</Text>
             <Text style={[styles.tableHeaderText, styles.colProduct]}>Description</Text>
@@ -518,35 +559,63 @@ export function QuotePDF({ data }: QuotePDFProps) {
             <Text style={[styles.tableHeaderText, styles.colTotal]}>Total</Text>
           </View>
 
-          {data.lineItems.map((item, index) => (
-            <View
-              key={item.id}
-              style={[
-                styles.tableRow,
-                index % 2 === 1 ? styles.tableRowAlt : {}
-              ]}
-              wrap={false}
-            >
-              <View style={styles.colImage}>
-                {item.image ? (
-                  <View style={styles.productImageContainer}>
-                    <Image style={styles.productImage} src={item.image} />
+          {(() => {
+            let lineItemIndex = 0;
+            return data.rows.map((row) => {
+              // Render HEADING
+              if (row.type === 'heading') {
+                return (
+                  <View key={row.id} style={styles.headingRow} wrap={false}>
+                    {row.jobNumber && <Text style={styles.headingJobNumber}>{row.jobNumber}</Text>}
+                    <Text style={styles.headingText}>{row.title || 'Section'}</Text>
                   </View>
-                ) : (
-                  <View style={styles.imagePlaceholder} />
-                )}
-              </View>
-              <Text style={styles.colNum}>{index + 1}</Text>
-              <View style={styles.colProduct}>
-                <MultiLineText text={item.productName || '-'} style={styles.descriptionText} />
-              </View>
-              <Text style={styles.colQuantity}>{item.quantity}</Text>
-              <Text style={styles.colUnitPrice}>{formatCurrency(item.unitPrice)}</Text>
-              <Text style={styles.colTotal}>
-                {formatCurrency(calculateLineTotal(item.quantity, item.unitPrice))}
-              </Text>
-            </View>
-          ))}
+                );
+              }
+
+              // Render SUBHEADING
+              if (row.type === 'subheading') {
+                return (
+                  <View key={row.id} style={styles.subheadingRow} wrap={false}>
+                    <Text style={styles.subheadingText}>{row.title || 'Subsection'}</Text>
+                  </View>
+                );
+              }
+
+              // Render LINE ITEM
+              const item = row;
+              lineItemIndex++;
+              return (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.tableRow,
+                    lineItemIndex % 2 === 0 ? styles.tableRowAlt : {}
+                  ]}
+                  wrap={false}
+                >
+                  <Text style={styles.colJobNumber}>{item.jobNumber || ''}</Text>
+                  <View style={styles.colImage}>
+                    {item.image ? (
+                      <View style={styles.productImageContainer}>
+                        <Image style={styles.productImage} src={item.image} />
+                      </View>
+                    ) : (
+                      <View style={styles.imagePlaceholder} />
+                    )}
+                  </View>
+                  <Text style={styles.colNum}>{lineItemIndex}</Text>
+                  <View style={styles.colProduct}>
+                    <MultiLineText text={item.productName || '-'} style={styles.descriptionText} />
+                  </View>
+                  <Text style={styles.colQuantity}>{item.quantity}</Text>
+                  <Text style={styles.colUnitPrice}>{formatCurrency(item.unitPrice)}</Text>
+                  <Text style={styles.colTotal}>
+                    {formatCurrency(calculateLineTotal(item.quantity, item.unitPrice))}
+                  </Text>
+                </View>
+              );
+            });
+          })()}
         </View>
 
         {/* Totals */}

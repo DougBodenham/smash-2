@@ -1,5 +1,24 @@
-export interface LineItem {
+// Row types for quote structure
+export type QuoteRowType = 'heading' | 'subheading' | 'lineItem';
+
+export interface HeadingRow {
   id: string;
+  type: 'heading';
+  jobNumber: string;
+  title: string;
+}
+
+export interface SubheadingRow {
+  id: string;
+  type: 'subheading';
+  title: string;
+}
+
+export interface LineItemRow {
+  id: string;
+  type: 'lineItem';
+  jobNumber: string;
+  jobNumberInherited: boolean; // true = inherited from heading, false = manually set
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -9,6 +28,11 @@ export interface LineItem {
   discount: number;       // Trade discount percentage
   margin: number;         // TFP margin percentage
 }
+
+export type QuoteRow = HeadingRow | SubheadingRow | LineItemRow;
+
+// Legacy type alias for backwards compatibility
+export type LineItem = LineItemRow;
 
 export interface Address {
   contactName: string;
@@ -37,5 +61,5 @@ export interface QuoteData {
   invoiceAddress: Address;
   deliveryAddress: Address;
   tfpContact: TFPContact;
-  lineItems: LineItem[];
+  rows: QuoteRow[];
 }

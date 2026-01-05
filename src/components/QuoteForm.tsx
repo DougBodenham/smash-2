@@ -2,14 +2,30 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { pdf } from '@react-pdf/renderer';
-import { QuoteData, LineItem, Address, TFPContact } from '@/types/quote';
+import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
 import Image from 'next/image';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
-const emptyLineItem = (): LineItem => ({
+const emptyHeading = (): HeadingRow => ({
   id: generateId(),
+  type: 'heading',
+  jobNumber: '',
+  title: '',
+});
+
+const emptySubheading = (): SubheadingRow => ({
+  id: generateId(),
+  type: 'subheading',
+  title: '',
+});
+
+const emptyLineItem = (): LineItemRow => ({
+  id: generateId(),
+  type: 'lineItem',
+  jobNumber: '',
+  jobNumberInherited: true,
   productName: '',
   quantity: 1,
   unitPrice: 0,
@@ -240,7 +256,7 @@ export function QuoteForm() {
     invoiceAddress: emptyAddress(),
     deliveryAddress: emptyAddress(),
     tfpContact: emptyTFPContact(),
-    lineItems: [emptyLineItem()],
+    rows: [emptyLineItem()],
   });
   const [isGenerating, setIsGenerating] = useState(false);
   const [copyToDelivery, setCopyToDelivery] = useState(false);
@@ -281,68 +297,115 @@ export function QuoteForm() {
     }));
   };
 
-  const updateLineItem = (id: string, field: keyof LineItem, value: string | number) => {
-    setQuoteData((prev) => ({
-      ...prev,
-      lineItems: prev.lineItems.map((item) => {
-        if (item.id !== id) return item;
+  // Helper to propagate job numbers from headings to line items
+  const propagateJobNumbers = (rows: QuoteRow[]): QuoteRow[] => {
+    let currentJobNumber = '';
+    return rows.map(row => {
+      if (row.type === 'heading') {
+        currentJobNumber = row.jobNumber;
+        return row;
+      } else if (row.type === 'lineItem' && row.jobNumberInherited) {
+        return { ...row, jobNumber: currentJobNumber };
+      }
+      return row;
+    });
+  };
 
-        const updatedItem = { ...item, [field]: value };
+  const updateRow = (id: string, field: string, value: string | number | boolean) => {
+    setQuoteData((prev) => {
+      let updatedRows = prev.rows.map((row) => {
+        if (row.id !== id) return row;
 
-        // Auto-calculate unitPrice when pricing fields change
-        if (field === 'listPrice' || field === 'discount' || field === 'margin') {
-          updatedItem.unitPrice = calculateUnitPrice(
-            field === 'listPrice' ? (value as number) : updatedItem.listPrice,
-            field === 'discount' ? (value as number) : updatedItem.discount,
-            field === 'margin' ? (value as number) : updatedItem.margin
-          );
+        if (row.type === 'lineItem') {
+          const updatedItem = { ...row, [field]: value } as LineItemRow;
+
+          // Auto-calculate unitPrice when pricing fields change
+          if (field === 'listPrice' || field === 'discount' || field === 'margin') {
+            updatedItem.unitPrice = calculateUnitPrice(
+              field === 'listPrice' ? (value as number) : updatedItem.listPrice,
+              field === 'discount' ? (value as number) : updatedItem.discount,
+              field === 'margin' ? (value as number) : updatedItem.margin
+            );
+          }
+
+          // If job number is manually changed, mark as not inherited
+          if (field === 'jobNumber') {
+            updatedItem.jobNumberInherited = false;
+          }
+
+          return updatedItem;
+        } else if (row.type === 'heading') {
+          return { ...row, [field]: value } as HeadingRow;
+        } else {
+          return { ...row, [field]: value } as SubheadingRow;
         }
+      });
 
-        return updatedItem;
-      }),
-    }));
+      // Propagate job numbers if a heading's job number changed
+      const changedRow = prev.rows.find(r => r.id === id);
+      if (changedRow?.type === 'heading' && field === 'jobNumber') {
+        updatedRows = propagateJobNumbers(updatedRows);
+      }
+
+      return { ...prev, rows: updatedRows };
+    });
   };
 
   const updateLineItemImage = (id: string, image: string | undefined) => {
     setQuoteData((prev) => ({
       ...prev,
-      lineItems: prev.lineItems.map((item) =>
-        item.id === id ? { ...item, image } : item
+      rows: prev.rows.map((row) =>
+        row.type === 'lineItem' && row.id === id ? { ...row, image } : row
       ),
     }));
   };
 
+  const addHeading = () => {
+    setQuoteData((prev) => ({
+      ...prev,
+      rows: [...prev.rows, emptyHeading()],
+    }));
+  };
+
+  const addSubheading = () => {
+    setQuoteData((prev) => ({
+      ...prev,
+      rows: [...prev.rows, emptySubheading()],
+    }));
+  };
+
   const addLineItem = () => {
+    setQuoteData((prev) => {
+      const newItem = emptyLineItem();
+      const newRows = [...prev.rows, newItem];
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+  };
+
+  const removeRow = (id: string) => {
+    // Don't allow removing the last row
+    if (quoteData.rows.length === 1) return;
     setQuoteData((prev) => ({
       ...prev,
-      lineItems: [...prev.lineItems, emptyLineItem()],
+      rows: propagateJobNumbers(prev.rows.filter((row) => row.id !== id)),
     }));
   };
 
-  const removeLineItem = (id: string) => {
-    if (quoteData.lineItems.length === 1) return;
-    setQuoteData((prev) => ({
-      ...prev,
-      lineItems: prev.lineItems.filter((item) => item.id !== id),
-    }));
-  };
-
-  const moveLineItem = (index: number, direction: 'up' | 'down') => {
+  const moveRow = (index: number, direction: 'up' | 'down') => {
     const newIndex = direction === 'up' ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= quoteData.lineItems.length) return;
+    if (newIndex < 0 || newIndex >= quoteData.rows.length) return;
 
     setQuoteData((prev) => {
-      const items = [...prev.lineItems];
-      [items[index], items[newIndex]] = [items[newIndex], items[index]];
-      return { ...prev, lineItems: items };
+      const rows = [...prev.rows];
+      [rows[index], rows[newIndex]] = [rows[newIndex], rows[index]];
+      return { ...prev, rows: propagateJobNumbers(rows) };
     });
   };
 
   const calculateSubtotal = () => {
-    return quoteData.lineItems.reduce(
-      (sum, item) => sum + item.quantity * item.unitPrice,
-      0
-    );
+    return quoteData.rows
+      .filter((row): row is LineItemRow => row.type === 'lineItem')
+      .reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   };
 
   const generatePDF = async () => {
@@ -502,34 +565,64 @@ export function QuoteForm() {
         </div>
       </div>
 
-      {/* Line Items Card */}
+      {/* Quote Items Card */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-lg font-semibold" style={{ color: '#100c08' }}>
-            Line Items
+            Quote Items
           </h2>
-          <button
-            type="button"
-            onClick={addLineItem}
-            className="px-4 py-2 text-sm font-medium rounded-md transition-colors"
-            style={{ color: '#285742', backgroundColor: 'transparent' }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)';
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.backgroundColor = 'transparent';
-            }}
-          >
-            + Add Item
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={addHeading}
+              className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
+              style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)';
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)';
+              }}
+            >
+              + Heading
+            </button>
+            <button
+              type="button"
+              onClick={addSubheading}
+              className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
+              style={{ color: '#92400e', backgroundColor: 'rgba(228, 228, 206, 0.5)' }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(228, 228, 206, 0.8)';
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(228, 228, 206, 0.5)';
+              }}
+            >
+              + Subheading
+            </button>
+            <button
+              type="button"
+              onClick={addLineItem}
+              className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
+              style={{ color: '#285742', backgroundColor: 'transparent', border: '1px solid #285742' }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)';
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.backgroundColor = 'transparent';
+              }}
+            >
+              + Item
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6">
-          <table className="w-full text-sm" style={{ minWidth: '1000px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
+          <table className="w-full text-sm" style={{ minWidth: '1100px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
-                <th colSpan={3} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
+                <th colSpan={4} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
                 <th colSpan={5} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
@@ -537,6 +630,9 @@ export function QuoteForm() {
               </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
                 <th style={{ width: '36px' }}></th>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '80px' }}>
+                  Job #
+                </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '96px' }}>
                   Image
                 </th>
@@ -573,11 +669,88 @@ export function QuoteForm() {
               </tr>
             </thead>
             <tbody>
-              {quoteData.lineItems.map((item, index) => {
+              {quoteData.rows.map((row, index) => {
+                const isFirst = index === 0;
+                const isLast = index === quoteData.rows.length - 1;
+
+                // Render HEADING row
+                if (row.type === 'heading') {
+                  return (
+                    <tr key={row.id} className="group">
+                      <td className="py-2 px-1 align-middle" style={{ backgroundColor: '#285742' }}>
+                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                        <input
+                          type="text"
+                          value={row.jobNumber}
+                          onChange={(e) => updateRow(row.id, 'jobNumber', e.target.value)}
+                          className="w-full px-2 py-1.5 text-sm rounded bg-white/20 text-white placeholder-white/60 border-0 focus:bg-white/30 focus:outline-none"
+                          placeholder="Job #"
+                        />
+                      </td>
+                      <td colSpan={10} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                        <input
+                          type="text"
+                          value={row.title}
+                          onChange={(e) => updateRow(row.id, 'title', e.target.value)}
+                          className="w-full px-2 py-1.5 text-sm font-bold rounded bg-white/20 text-white placeholder-white/60 border-0 focus:bg-white/30 focus:outline-none"
+                          placeholder="Section heading..."
+                        />
+                      </td>
+                      <td className="py-2 px-2 align-middle" style={{ backgroundColor: '#285742' }}>
+                        <button type="button" onClick={() => removeRow(row.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed opacity-0 group-hover:opacity-100" title="Remove">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                // Render SUBHEADING row
+                if (row.type === 'subheading') {
+                  return (
+                    <tr key={row.id} className="group">
+                      <td className="py-2 px-1 align-middle" style={{ backgroundColor: '#e4e4ce' }}>
+                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                        </div>
+                      </td>
+                      <td colSpan={11} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                        <input
+                          type="text"
+                          value={row.title}
+                          onChange={(e) => updateRow(row.id, 'title', e.target.value)}
+                          className="w-full px-2 py-1.5 text-sm font-medium rounded bg-white/50 border-0 focus:bg-white focus:outline-none"
+                          style={{ color: '#263c56' }}
+                          placeholder="Subheading..."
+                        />
+                      </td>
+                      <td className="py-2 px-2 align-middle" style={{ backgroundColor: '#e4e4ce' }}>
+                        <button type="button" onClick={() => removeRow(row.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-gray-500 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed opacity-0 group-hover:opacity-100" title="Remove">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                // Render LINE ITEM row
+                const item = row;
                 const netPrice = calculateNetPrice(item.listPrice, item.discount);
                 const marginAmount = calculateMarginAmount(netPrice, item.unitPrice);
-                const isFirst = index === 0;
-                const isLast = index === quoteData.lineItems.length - 1;
                 return (
                   <tr
                     key={item.id}
@@ -589,170 +762,74 @@ export function QuoteForm() {
                     {/* Reorder controls */}
                     <td className="py-3 px-1 align-middle">
                       <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => moveLineItem(index, 'up')}
-                          disabled={isFirst}
-                          className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          title="Move up"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                            <path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" />
-                          </svg>
+                        <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move up">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => moveLineItem(index, 'down')}
-                          disabled={isLast}
-                          className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          title="Move down"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                          </svg>
+                        <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move down">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
                         </button>
                       </div>
                     </td>
-                    {/* Image */}
+                    {/* Job Number */}
                     <td className="py-3 px-2 align-middle">
-                      <ImageUploadButton
-                        itemId={item.id}
-                        currentImage={item.image}
-                        onImageChange={updateLineItemImage}
+                      <input
+                        type="text"
+                        value={item.jobNumber}
+                        onChange={(e) => updateRow(item.id, 'jobNumber', e.target.value)}
+                        className={`w-full px-2 py-1.5 text-sm rounded border transition-colors ${item.jobNumberInherited ? 'bg-gray-50 text-gray-500 border-gray-200' : 'bg-white border-gray-300'}`}
+                        placeholder="—"
+                        title={item.jobNumberInherited ? 'Inherited from heading (edit to override)' : 'Manually set'}
                       />
                     </td>
-                    {/* Description - flexible width, auto-expanding */}
+                    {/* Image */}
+                    <td className="py-3 px-2 align-middle">
+                      <ImageUploadButton itemId={item.id} currentImage={item.image} onImageChange={updateLineItemImage} />
+                    </td>
+                    {/* Description */}
                     <td className="py-3 px-2 align-top">
                       <textarea
                         value={item.productName}
                         onChange={(e) => {
-                          updateLineItem(item.id, 'productName', e.target.value);
-                          // Auto-expand logic
+                          updateRow(item.id, 'productName', e.target.value);
                           e.target.style.height = 'auto';
-                          const newHeight = Math.min(Math.max(e.target.scrollHeight, 56), 144); // 2-6 lines
+                          const newHeight = Math.min(Math.max(e.target.scrollHeight, 56), 144);
                           e.target.style.height = `${newHeight}px`;
                         }}
                         className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors text-sm overflow-y-auto"
                         style={{ minHeight: '56px', maxHeight: '144px', resize: 'none' }}
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#285742';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#d1d5db';
-                          e.target.style.boxShadow = 'none';
-                        }}
+                        onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }}
+                        onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }}
                         placeholder="Product description"
                       />
                     </td>
-                    {/* List Price - INTERNAL */}
+                    {/* List Price */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={item.listPrice || ''}
-                        onChange={(e) => updateLineItem(item.id, 'listPrice', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#d97706';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#fde68a';
-                          e.target.style.boxShadow = 'none';
-                        }}
-                        placeholder="0.00"
-                      />
+                      <input type="number" min="0" step="0.01" value={item.listPrice || ''} onChange={(e) => updateRow(item.id, 'listPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0.00" />
                     </td>
-                    {/* Discount % - INTERNAL */}
+                    {/* Discount % */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="0.1"
-                        value={item.discount || ''}
-                        onChange={(e) => updateLineItem(item.id, 'discount', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#d97706';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#fde68a';
-                          e.target.style.boxShadow = 'none';
-                        }}
-                        placeholder="0"
-                      />
+                      <input type="number" min="0" max="100" step="0.1" value={item.discount || ''} onChange={(e) => updateRow(item.id, 'discount', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
-                    {/* Net Price - INTERNAL (calculated) */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>
-                      £{netPrice.toFixed(2)}
-                    </td>
-                    {/* Margin % - INTERNAL */}
+                    {/* Net Price */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{netPrice.toFixed(2)}</td>
+                    {/* Margin % */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        max="99"
-                        step="0.1"
-                        value={item.margin || ''}
-                        onChange={(e) => updateLineItem(item.id, 'margin', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#d97706';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#fde68a';
-                          e.target.style.boxShadow = 'none';
-                        }}
-                        placeholder="0"
-                      />
+                      <input type="number" min="0" max="99" step="0.1" value={item.margin || ''} onChange={(e) => updateRow(item.id, 'margin', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
-                    {/* Margin £ - INTERNAL (calculated) */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>
-                      £{marginAmount.toFixed(2)}
-                    </td>
-                    {/* Unit Price (calculated, shown on PDF) */}
-                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>
-                      £{item.unitPrice.toFixed(2)}
-                    </td>
+                    {/* Margin £ */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{marginAmount.toFixed(2)}</td>
+                    {/* Unit Price */}
+                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>£{item.unitPrice.toFixed(2)}</td>
                     {/* Quantity */}
                     <td className="py-3 px-2 align-middle">
-                      <input
-                        type="number"
-                        min="1"
-                        value={item.quantity}
-                        onChange={(e) => updateLineItem(item.id, 'quantity', parseInt(e.target.value) || 0)}
-                        className="w-full px-2 py-2 border border-gray-300 rounded-md text-right transition-colors text-sm"
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#285742';
-                          e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#d1d5db';
-                          e.target.style.boxShadow = 'none';
-                        }}
-                      />
+                      <input type="number" min="1" value={item.quantity} onChange={(e) => updateRow(item.id, 'quantity', parseInt(e.target.value) || 0)} className="w-full px-2 py-2 border border-gray-300 rounded-md text-right transition-colors text-sm" onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }} />
                     </td>
                     {/* Total */}
-                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#100c08' }}>
-                      £{(item.quantity * item.unitPrice).toFixed(2)}
-                    </td>
-                    {/* Delete button */}
+                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#100c08' }}>£{(item.quantity * item.unitPrice).toFixed(2)}</td>
+                    {/* Delete */}
                     <td className="py-3 px-2 align-middle">
-                      <button
-                        type="button"
-                        onClick={() => removeLineItem(item.id)}
-                        disabled={quoteData.lineItems.length === 1}
-                        className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors opacity-0 group-hover:opacity-100"
-                        title="Remove item"
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-                        </svg>
+                      <button type="button" onClick={() => removeRow(item.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors opacity-0 group-hover:opacity-100" title="Remove item">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
                       </button>
                     </td>
                   </tr>
