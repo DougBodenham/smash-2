@@ -66,13 +66,13 @@ const SELLING_CURRENCY_OPTIONS: { value: SellingCurrency; label: string; symbol:
   { value: 'INR', label: 'INR', symbol: '₹' },
 ];
 
-// Fetch exchange rate from frankfurter.app API
-const fetchExchangeRate = async (from: PurchasingCurrency): Promise<number> => {
-  if (from === 'GBP') return 1;
+// Fetch exchange rate from frankfurter.app API (from purchasing to selling currency)
+const fetchExchangeRate = async (from: PurchasingCurrency, to: SellingCurrency): Promise<number> => {
+  if (from === to) return 1;
   try {
-    const response = await fetch(`https://api.frankfurter.app/latest?from=${from}&to=GBP`);
+    const response = await fetch(`https://api.frankfurter.app/latest?from=${from}&to=${to}`);
     const data = await response.json();
-    return data.rates.GBP;
+    return data.rates[to];
   } catch (error) {
     console.error('Error fetching exchange rate:', error);
     return 1;
@@ -85,36 +85,46 @@ const calculateNetPrice = (listPrice: number, discount: number): number => {
   return listPrice * (1 - discount / 100);
 };
 
-// Net Cost (£) = Net Price × Exchange Rate (single unit cost in GBP)
-const calculateNetCostGBP = (listPrice: number, discount: number, exchangeRate: number): number => {
+// Net Cost = Net Price × Exchange Rate (single unit cost in selling currency)
+const calculateNetCostSelling = (listPrice: number, discount: number, exchangeRate: number): number => {
   const netPrice = calculateNetPrice(listPrice, discount);
   return netPrice * exchangeRate;
 };
 
-// Margin formula: Unit Price = Net Cost (£) ÷ (1 - Margin/100)
-// Margin is applied to the GBP cost, not the foreign currency amount
+// Margin formula: Unit Price = Net Cost ÷ (1 - Margin/100)
+// Margin is applied to the selling currency cost
 const calculateUnitPrice = (listPrice: number, discount: number, margin: number, exchangeRate: number): number => {
-  const netCostGBP = calculateNetCostGBP(listPrice, discount, exchangeRate);
-  if (margin >= 100) return netCostGBP; // Prevent division by zero
-  return netCostGBP / (1 - margin / 100);
+  const netCostSelling = calculateNetCostSelling(listPrice, discount, exchangeRate);
+  if (margin >= 100) return netCostSelling; // Prevent division by zero
+  return netCostSelling / (1 - margin / 100);
 };
 
-// Margin £ = Unit Price - Net Cost (£)
-const calculateMarginAmount = (netCostGBP: number, unitPrice: number): number => {
-  return unitPrice - netCostGBP;
+// Margin = Unit Price - Net Cost (in selling currency)
+const calculateMarginAmount = (netCostSelling: number, unitPrice: number): number => {
+  return unitPrice - netCostSelling;
 };
 
-// Calculate total net cost in GBP (for multiple units)
-const calculateTotalNetCostGBP = (netPrice: number, quantity: number, exchangeRate: number): number => {
+// Calculate total net cost in selling currency (for multiple units)
+const calculateTotalNetCostSelling = (netPrice: number, quantity: number, exchangeRate: number): number => {
   return netPrice * quantity * exchangeRate;
 };
 
-// Calculate supplier delivery cost in GBP
-const calculateDeliveryCostGBP = (deliveryCost: number, exchangeRate: number): number => {
+// Calculate supplier delivery cost in selling currency
+const calculateDeliveryCostSelling = (deliveryCost: number, exchangeRate: number): number => {
   return deliveryCost * exchangeRate;
 };
 
-// Get currency symbol
+// Get purchasing currency symbol
+const getPurchasingCurrencySymbol = (currency: PurchasingCurrency): string => {
+  return CURRENCY_OPTIONS.find(c => c.value === currency)?.symbol || '£';
+};
+
+// Get selling currency symbol
+const getSellingCurrencySymbol = (currency: SellingCurrency): string => {
+  return SELLING_CURRENCY_OPTIONS.find(c => c.value === currency)?.symbol || '£';
+};
+
+// Get currency symbol (legacy - keeping for compatibility)
 const getCurrencySymbol = (currency: PurchasingCurrency): string => {
   return CURRENCY_OPTIONS.find(c => c.value === currency)?.symbol || '£';
 };
@@ -594,17 +604,17 @@ export function QuoteForm() {
     }));
   };
 
-  // Handle currency change - auto-fetch exchange rate
-  const handleCurrencyChange = async (id: string, currency: PurchasingCurrency) => {
+  // Handle purchasing currency change - auto-fetch exchange rate to selling currency
+  const handleCurrencyChange = async (id: string, purchasingCurrency: PurchasingCurrency) => {
     // Set the currency immediately
-    updateRow(id, 'purchasingCurrency', currency);
+    updateRow(id, 'purchasingCurrency', purchasingCurrency);
 
-    // Fetch and update exchange rate
-    if (currency === 'GBP') {
+    // Fetch and update exchange rate (from purchasing to selling currency)
+    if (purchasingCurrency === quoteData.sellingCurrency) {
       updateRow(id, 'exchangeRate', 1);
     } else {
       setLoadingExchangeRates(prev => new Set(prev).add(id));
-      const rate = await fetchExchangeRate(currency);
+      const rate = await fetchExchangeRate(purchasingCurrency, quoteData.sellingCurrency);
       updateRow(id, 'exchangeRate', rate);
       setLoadingExchangeRates(prev => {
         const next = new Set(prev);
@@ -614,12 +624,12 @@ export function QuoteForm() {
     }
   };
 
-  // Refresh exchange rate for a specific line item
-  const refreshExchangeRate = async (id: string, currency: PurchasingCurrency) => {
-    if (currency === 'GBP') return;
+  // Refresh exchange rate for a specific line item (from purchasing to selling currency)
+  const refreshExchangeRate = async (id: string, purchasingCurrency: PurchasingCurrency) => {
+    if (purchasingCurrency === quoteData.sellingCurrency) return;
 
     setLoadingExchangeRates(prev => new Set(prev).add(id));
-    const rate = await fetchExchangeRate(currency);
+    const rate = await fetchExchangeRate(purchasingCurrency, quoteData.sellingCurrency);
     updateRow(id, 'exchangeRate', rate);
     setLoadingExchangeRates(prev => {
       const next = new Set(prev);
@@ -695,35 +705,35 @@ export function QuoteForm() {
       .reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   };
 
-  // Calculate summary financials for internal view
+  // Calculate summary financials for internal view (all in selling currency)
   const calculateSummaryFinancials = () => {
     const lineItems = quoteData.rows.filter((row): row is LineItemRow => row.type === 'lineItem');
 
-    // Total Revenue (client-facing price)
+    // Total Revenue (client-facing price in selling currency)
     const totalRevenue = lineItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
 
-    // Total Cost (net cost in GBP + delivery costs in GBP)
+    // Total Cost (net cost + delivery costs in selling currency)
     const totalCost = lineItems.reduce((sum, item) => {
-      const unitNetCostGBP = calculateNetCostGBP(item.listPrice, item.discount, item.exchangeRate);
-      const totalItemCostGBP = unitNetCostGBP * item.quantity;
-      const deliveryGBP = calculateDeliveryCostGBP(item.supplierDeliveryCost, item.exchangeRate);
-      return sum + totalItemCostGBP + deliveryGBP;
+      const unitNetCostSelling = calculateNetCostSelling(item.listPrice, item.discount, item.exchangeRate);
+      const totalItemCostSelling = unitNetCostSelling * item.quantity;
+      const deliverySelling = calculateDeliveryCostSelling(item.supplierDeliveryCost, item.exchangeRate);
+      return sum + totalItemCostSelling + deliverySelling;
     }, 0);
 
-    // Total Margin £ (before GPA)
+    // Total Margin (before GPA) in selling currency
     const totalMargin = totalRevenue - totalCost;
 
     // Overall Margin % (before GPA)
     const overallMarginPercent = totalRevenue > 0 ? (totalMargin / totalRevenue) * 100 : 0;
 
-    // Total GPA £ (rebate on net cost)
+    // Total GPA (rebate on net cost) in selling currency
     const totalGPA = lineItems.reduce((sum, item) => {
       const netPrice = calculateNetPrice(item.listPrice, item.discount);
-      const itemNetCostGBP = netPrice * item.quantity * item.exchangeRate;
-      return sum + (itemNetCostGBP * (item.gpa / 100));
+      const itemNetCostSelling = netPrice * item.quantity * item.exchangeRate;
+      return sum + (itemNetCostSelling * (item.gpa / 100));
     }, 0);
 
-    // Total True Profit £ (margin + GPA)
+    // Total True Profit (margin + GPA) in selling currency
     const totalTrueProfit = totalMargin + totalGPA;
 
     // True Margin % (including GPA)
@@ -756,6 +766,7 @@ export function QuoteForm() {
   const vat = subtotal * 0.2;
   const total = subtotal + vat;
   const summaryFinancials = calculateSummaryFinancials();
+  const sellCurrencySymbol = getSellingCurrencySymbol(quoteData.sellingCurrency);
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '95vw' }}>
@@ -922,16 +933,16 @@ export function QuoteForm() {
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Revenue</span>
-            <span className="text-lg font-semibold" style={{ color: '#285742' }}>£{summaryFinancials.totalRevenue.toFixed(2)}</span>
+            <span className="text-lg font-semibold" style={{ color: '#285742' }}>{sellCurrencySymbol}{summaryFinancials.totalRevenue.toFixed(2)}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Cost</span>
-            <span className="text-lg font-semibold" style={{ color: '#92400e' }}>£{summaryFinancials.totalCost.toFixed(2)}</span>
+            <span className="text-lg font-semibold" style={{ color: '#92400e' }}>{sellCurrencySymbol}{summaryFinancials.totalCost.toFixed(2)}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin</span>
             <span className="text-lg font-semibold" style={{ color: summaryFinancials.totalMargin >= 0 ? '#285742' : '#dc2626' }}>
-              £{summaryFinancials.totalMargin.toFixed(2)}
+              {sellCurrencySymbol}{summaryFinancials.totalMargin.toFixed(2)}
             </span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1 rounded" style={{ backgroundColor: summaryFinancials.overallMarginPercent >= 20 ? '#dcfce7' : summaryFinancials.overallMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
@@ -943,12 +954,12 @@ export function QuoteForm() {
           <div className="border-l border-gray-300 h-8 mx-2"></div>
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>GPA</span>
-            <span className="text-lg font-semibold" style={{ color: '#7c3aed' }}>£{summaryFinancials.totalGPA.toFixed(2)}</span>
+            <span className="text-lg font-semibold" style={{ color: '#7c3aed' }}>{sellCurrencySymbol}{summaryFinancials.totalGPA.toFixed(2)}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>True Profit</span>
             <span className="text-lg font-semibold" style={{ color: summaryFinancials.totalTrueProfit >= 0 ? '#166534' : '#dc2626' }}>
-              £{summaryFinancials.totalTrueProfit.toFixed(2)}
+              {sellCurrencySymbol}{summaryFinancials.totalTrueProfit.toFixed(2)}
             </span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1 rounded" style={{ backgroundColor: summaryFinancials.trueMarginPercent >= 20 ? '#dcfce7' : summaryFinancials.trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
@@ -1184,14 +1195,15 @@ export function QuoteForm() {
                 // Render LINE ITEM row
                 const item = row;
                 const netPrice = calculateNetPrice(item.listPrice, item.discount); // In purchasing currency
-                const netCostGBP = calculateNetCostGBP(item.listPrice, item.discount, item.exchangeRate); // Single unit in £
-                const marginAmount = calculateMarginAmount(netCostGBP, item.unitPrice); // Margin based on GBP cost
-                const totalNetCostGBP = calculateTotalNetCostGBP(netPrice, item.quantity, item.exchangeRate);
-                const deliveryCostGBP = calculateDeliveryCostGBP(item.supplierDeliveryCost, item.exchangeRate);
-                const currencySymbol = getCurrencySymbol(item.purchasingCurrency);
+                const netCostSelling = calculateNetCostSelling(item.listPrice, item.discount, item.exchangeRate); // Single unit in selling currency
+                const marginAmount = calculateMarginAmount(netCostSelling, item.unitPrice); // Margin in selling currency
+                const totalNetCostSelling = calculateTotalNetCostSelling(netPrice, item.quantity, item.exchangeRate);
+                const deliveryCostSelling = calculateDeliveryCostSelling(item.supplierDeliveryCost, item.exchangeRate);
+                const purchaseCurrencySymbol = getPurchasingCurrencySymbol(item.purchasingCurrency);
+                const sellingCurrencySymbol = getSellingCurrencySymbol(quoteData.sellingCurrency);
                 const isLoadingRate = loadingExchangeRates.has(item.id);
                 // GPA calculations
-                const gpaAmount = totalNetCostGBP * (item.gpa / 100); // GPA rebate on total net cost
+                const gpaAmount = totalNetCostSelling * (item.gpa / 100); // GPA rebate on total net cost
                 const totalMarginForQty = marginAmount * item.quantity; // Total margin for quantity
                 const totalProfit = totalMarginForQty + gpaAmount; // Margin + GPA
                 const lineRevenue = item.quantity * item.unitPrice;
@@ -1296,16 +1308,19 @@ export function QuoteForm() {
                         ))}
                       </select>
                     </td>
-                    {/* List Price */}
+                    {/* List Price (in purchasing currency) */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
-                      <input type="number" min="0" step="0.01" value={item.listPrice || ''} onChange={(e) => updateRow(item.id, 'listPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0.00" />
+                      <div className="flex items-center">
+                        <span className="text-sm text-amber-700 mr-1">{purchaseCurrencySymbol}</span>
+                        <input type="number" min="0" step="0.01" value={item.listPrice || ''} onChange={(e) => updateRow(item.id, 'listPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0.00" />
+                      </div>
                     </td>
                     {/* Discount % */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
                       <input type="number" min="0" max="100" step="0.1" value={item.discount || ''} onChange={(e) => updateRow(item.id, 'discount', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
-                    {/* Net Price */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{currencySymbol}{netPrice.toFixed(2)}</td>
+                    {/* Net Price (in purchasing currency) */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{purchaseCurrencySymbol}{netPrice.toFixed(2)}</td>
                     {/* Exchange Rate */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '100px' }}>
                       <div className="flex items-center gap-1">
@@ -1317,9 +1332,9 @@ export function QuoteForm() {
                           onChange={(e) => updateRow(item.id, 'exchangeRate', parseFloat(e.target.value) || 1)}
                           className="w-full px-1 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
                           style={{ minWidth: '70px' }}
-                          disabled={item.purchasingCurrency === 'GBP'}
+                          disabled={item.purchasingCurrency === quoteData.sellingCurrency}
                         />
-                        {item.purchasingCurrency !== 'GBP' && (
+                        {item.purchasingCurrency !== quoteData.sellingCurrency && (
                           <button
                             type="button"
                             onClick={() => refreshExchangeRate(item.id, item.purchasingCurrency)}
@@ -1345,44 +1360,47 @@ export function QuoteForm() {
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
                       <input type="number" min="0" max="99" step="0.1" value={item.margin || ''} onChange={(e) => updateRow(item.id, 'margin', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
-                    {/* Margin £ */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{marginAmount.toFixed(2)}</td>
+                    {/* Margin (in selling currency) */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{marginAmount.toFixed(2)}</td>
                     {/* GPA % */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '60px' }}>
                       <input type="number" min="0" max="100" step="0.1" value={item.gpa || ''} onChange={(e) => updateRow(item.id, 'gpa', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
-                    {/* GPA £ */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{gpaAmount.toFixed(2)}</td>
-                    {/* Total Profit £ */}
-                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: '#fefce8', color: totalProfit >= 0 ? '#166534' : '#dc2626' }}>£{totalProfit.toFixed(2)}</td>
+                    {/* GPA (in selling currency) */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{gpaAmount.toFixed(2)}</td>
+                    {/* Total Profit (in selling currency) */}
+                    <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: '#fefce8', color: totalProfit >= 0 ? '#166534' : '#dc2626' }}>{sellingCurrencySymbol}{totalProfit.toFixed(2)}</td>
                     {/* True Margin % */}
                     <td className="py-3 px-2 text-right text-sm font-medium align-middle" style={{ backgroundColor: trueMarginPercent >= 20 ? '#dcfce7' : trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2', color: trueMarginPercent >= 20 ? '#166534' : trueMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>{trueMarginPercent.toFixed(1)}%</td>
-                    {/* Total Net Cost (£) */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{totalNetCostGBP.toFixed(2)}</td>
-                    {/* Supplier Delivery Cost (in currency) */}
+                    {/* Total Net Cost (in selling currency) */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{totalNetCostSelling.toFixed(2)}</td>
+                    {/* Supplier Delivery Cost (in purchasing currency) */}
                     <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={item.supplierDeliveryCost || ''}
-                        onChange={(e) => updateRow(item.id, 'supplierDeliveryCost', parseFloat(e.target.value) || 0)}
-                        className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
-                        onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }}
-                        onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }}
-                        placeholder="0.00"
-                      />
+                      <div className="flex items-center">
+                        <span className="text-sm text-amber-700 mr-1">{purchaseCurrencySymbol}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.supplierDeliveryCost || ''}
+                          onChange={(e) => updateRow(item.id, 'supplierDeliveryCost', parseFloat(e.target.value) || 0)}
+                          className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
+                          onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }}
+                          onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }}
+                          placeholder="0.00"
+                        />
+                      </div>
                     </td>
-                    {/* Supplier Delivery Cost (£) */}
-                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>£{deliveryCostGBP.toFixed(2)}</td>
-                    {/* Unit Price */}
-                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>£{item.unitPrice.toFixed(2)}</td>
+                    {/* Supplier Delivery Cost (in selling currency) */}
+                    <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{deliveryCostSelling.toFixed(2)}</td>
+                    {/* Unit Price (in selling currency) */}
+                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>{sellingCurrencySymbol}{item.unitPrice.toFixed(2)}</td>
                     {/* Quantity */}
                     <td className="py-3 px-2 align-middle">
                       <input type="number" min="1" value={item.quantity} onChange={(e) => updateRow(item.id, 'quantity', parseInt(e.target.value) || 0)} className="w-full px-2 py-2 border border-gray-300 rounded-md text-right transition-colors text-sm" onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }} />
                     </td>
-                    {/* Total */}
-                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#100c08' }}>£{(item.quantity * item.unitPrice).toFixed(2)}</td>
+                    {/* Total (in selling currency) */}
+                    <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#100c08' }}>{sellingCurrencySymbol}{(item.quantity * item.unitPrice).toFixed(2)}</td>
                     {/* Actions: Duplicate & Delete */}
                     <td className="py-3 px-2 align-middle">
                       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1406,18 +1424,18 @@ export function QuoteForm() {
           <div className="w-64 space-y-2">
             <div className="flex justify-between text-sm">
               <span style={{ color: '#6b7280' }}>Subtotal:</span>
-              <span className="font-medium" style={{ color: '#100c08' }}>£{subtotal.toFixed(2)}</span>
+              <span className="font-medium" style={{ color: '#100c08' }}>{sellCurrencySymbol}{subtotal.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span style={{ color: '#6b7280' }}>VAT (20%):</span>
-              <span className="font-medium" style={{ color: '#100c08' }}>£{vat.toFixed(2)}</span>
+              <span className="font-medium" style={{ color: '#100c08' }}>{sellCurrencySymbol}{vat.toFixed(2)}</span>
             </div>
             <div
               className="flex justify-between pt-2 mt-2 rounded px-2 py-2"
               style={{ backgroundColor: '#e4e4ce' }}
             >
               <span className="font-semibold" style={{ color: '#263c56' }}>Total:</span>
-              <span className="text-xl font-bold" style={{ color: '#285742' }}>£{total.toFixed(2)}</span>
+              <span className="text-xl font-bold" style={{ color: '#285742' }}>{sellCurrencySymbol}{total.toFixed(2)}</span>
             </div>
           </div>
         </div>
