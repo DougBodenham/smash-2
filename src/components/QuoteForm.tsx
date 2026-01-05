@@ -195,21 +195,21 @@ function ImageUploadButton({
       {currentImage ? (
         <div className="relative group">
           <div
-            className="w-10 h-10 rounded border border-gray-200 overflow-hidden cursor-pointer"
+            className="w-20 h-20 rounded-lg border border-gray-200 overflow-hidden cursor-pointer bg-gray-50 flex items-center justify-center"
             onClick={() => fileInputRef.current?.click()}
           >
             <Image
               src={currentImage}
               alt="Product"
-              width={40}
-              height={40}
-              className="w-full h-full object-cover"
+              width={80}
+              height={80}
+              className="max-w-full max-h-full object-contain"
             />
           </div>
           <button
             type="button"
             onClick={handleRemoveImage}
-            className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+            className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center shadow-sm"
             title="Remove image"
           >
             ×
@@ -219,10 +219,10 @@ function ImageUploadButton({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="w-10 h-10 rounded border border-dashed border-gray-300 flex items-center justify-center text-gray-400 hover:border-gray-400 hover:text-gray-500 transition-colors"
+          className="w-20 h-20 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center text-gray-400 hover:border-gray-400 hover:text-gray-500 hover:bg-gray-50 transition-colors"
           title="Add product image"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
           </svg>
         </button>
@@ -325,6 +325,17 @@ export function QuoteForm() {
       ...prev,
       lineItems: prev.lineItems.filter((item) => item.id !== id),
     }));
+  };
+
+  const moveLineItem = (index: number, direction: 'up' | 'down') => {
+    const newIndex = direction === 'up' ? index - 1 : index + 1;
+    if (newIndex < 0 || newIndex >= quoteData.lineItems.length) return;
+
+    setQuoteData((prev) => {
+      const items = [...prev.lineItems];
+      [items[index], items[newIndex]] = [items[newIndex], items[index]];
+      return { ...prev, lineItems: items };
+    });
   };
 
   const calculateSubtotal = () => {
@@ -514,18 +525,19 @@ export function QuoteForm() {
         </div>
 
         <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6">
-          <table className="w-full text-sm" style={{ minWidth: '900px' }}>
+          <table className="w-full text-sm" style={{ minWidth: '1000px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
-                <th colSpan={2} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
+                <th colSpan={3} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
                 <th colSpan={5} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
                 <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
               </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '56px' }}>
+                <th style={{ width: '36px' }}></th>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '96px' }}>
                   Image
                 </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56' }}>
@@ -561,26 +573,67 @@ export function QuoteForm() {
               </tr>
             </thead>
             <tbody>
-              {quoteData.lineItems.map((item) => {
+              {quoteData.lineItems.map((item, index) => {
                 const netPrice = calculateNetPrice(item.listPrice, item.discount);
                 const marginAmount = calculateMarginAmount(netPrice, item.unitPrice);
+                const isFirst = index === 0;
+                const isLast = index === quoteData.lineItems.length - 1;
                 return (
-                  <tr key={item.id} className="border-b border-gray-100">
+                  <tr
+                    key={item.id}
+                    className="group transition-colors rounded-lg"
+                    style={{ backgroundColor: 'white' }}
+                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
+                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
+                  >
+                    {/* Reorder controls */}
+                    <td className="py-3 px-1 align-middle">
+                      <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => moveLineItem(index, 'up')}
+                          disabled={isFirst}
+                          className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          title="Move up"
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveLineItem(index, 'down')}
+                          disabled={isLast}
+                          className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          title="Move down"
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+                          </svg>
+                        </button>
+                      </div>
+                    </td>
                     {/* Image */}
-                    <td className="py-3 px-2 align-top">
+                    <td className="py-3 px-2 align-middle">
                       <ImageUploadButton
                         itemId={item.id}
                         currentImage={item.image}
                         onImageChange={updateLineItemImage}
                       />
                     </td>
-                    {/* Description - flexible width */}
+                    {/* Description - flexible width, auto-expanding */}
                     <td className="py-3 px-2 align-top">
                       <textarea
                         value={item.productName}
-                        onChange={(e) => updateLineItem(item.id, 'productName', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors resize-none text-sm"
-                        rows={2}
+                        onChange={(e) => {
+                          updateLineItem(item.id, 'productName', e.target.value);
+                          // Auto-expand logic
+                          e.target.style.height = 'auto';
+                          const newHeight = Math.min(Math.max(e.target.scrollHeight, 56), 144); // 2-6 lines
+                          e.target.style.height = `${newHeight}px`;
+                        }}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors text-sm overflow-y-auto"
+                        style={{ minHeight: '56px', maxHeight: '144px', resize: 'none' }}
                         onFocus={(e) => {
                           e.target.style.borderColor = '#285742';
                           e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
@@ -593,7 +646,7 @@ export function QuoteForm() {
                       />
                     </td>
                     {/* List Price - INTERNAL */}
-                    <td className="py-3 px-2 align-top" style={{ backgroundColor: '#fefce8' }}>
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
                       <input
                         type="number"
                         min="0"
@@ -613,7 +666,7 @@ export function QuoteForm() {
                       />
                     </td>
                     {/* Discount % - INTERNAL */}
-                    <td className="py-3 px-2 align-top" style={{ backgroundColor: '#fefce8' }}>
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
                       <input
                         type="number"
                         min="0"
@@ -638,7 +691,7 @@ export function QuoteForm() {
                       £{netPrice.toFixed(2)}
                     </td>
                     {/* Margin % - INTERNAL */}
-                    <td className="py-3 px-2 align-top" style={{ backgroundColor: '#fefce8' }}>
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
                       <input
                         type="number"
                         min="0"
@@ -667,7 +720,7 @@ export function QuoteForm() {
                       £{item.unitPrice.toFixed(2)}
                     </td>
                     {/* Quantity */}
-                    <td className="py-3 px-2 align-top">
+                    <td className="py-3 px-2 align-middle">
                       <input
                         type="number"
                         min="1"
@@ -694,7 +747,7 @@ export function QuoteForm() {
                         type="button"
                         onClick={() => removeLineItem(item.id)}
                         disabled={quoteData.lineItems.length === 1}
-                        className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors opacity-0 group-hover:opacity-100"
                         title="Remove item"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
