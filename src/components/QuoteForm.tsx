@@ -519,6 +519,25 @@ export function QuoteForm() {
     }));
   };
 
+  const duplicateRow = (index: number) => {
+    setQuoteData((prev) => {
+      const rowToDuplicate = prev.rows[index];
+      if (rowToDuplicate.type !== 'lineItem') return prev; // Only duplicate line items
+
+      // Create a copy with a new ID
+      const duplicatedRow: LineItemRow = {
+        ...rowToDuplicate,
+        id: generateId(),
+      };
+
+      // Insert the duplicate immediately after the original
+      const newRows = [...prev.rows];
+      newRows.splice(index + 1, 0, duplicatedRow);
+
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+  };
+
   const moveRow = (index: number, direction: 'up' | 'down') => {
     const newIndex = direction === 'up' ? index - 1 : index + 1;
     if (newIndex < 0 || newIndex >= quoteData.rows.length) return;
@@ -1162,11 +1181,16 @@ export function QuoteForm() {
                     </td>
                     {/* Total */}
                     <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#100c08' }}>£{(item.quantity * item.unitPrice).toFixed(2)}</td>
-                    {/* Delete */}
+                    {/* Actions: Duplicate & Delete */}
                     <td className="py-3 px-2 align-middle">
-                      <button type="button" onClick={() => removeRow(item.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors opacity-0 group-hover:opacity-100" title="Remove item">
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
-                      </button>
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button type="button" onClick={() => duplicateRow(index)} className="p-1.5 text-gray-400 hover:text-blue-500 transition-colors" title="Duplicate line">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" /><path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h8a2 2 0 00-2-2H5z" /></svg>
+                        </button>
+                        <button type="button" onClick={() => removeRow(item.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Remove item">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
