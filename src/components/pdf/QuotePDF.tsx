@@ -170,12 +170,13 @@ const styles = StyleSheet.create({
   tableRowAlt: {
     backgroundColor: '#fafafa',
   },
-  // Column widths - adjusted for images
-  colImage: {
-    width: '14%',
+  // Column widths - adjusted for product and fabric images
+  colImages: {
+    width: '18%',
     paddingRight: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 4,
+    alignItems: 'flex-start',
   },
   colNum: {
     width: '5%',
@@ -184,7 +185,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   colProduct: {
-    width: '31%',
+    width: '27%',
     color: colors.black,
     fontSize: 8,
     paddingRight: 6,
@@ -254,21 +255,21 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
-  // Product thumbnail - maintain aspect ratio
-  productImageContainer: {
-    width: 60,
-    height: 60,
+  // Product and fabric thumbnails - smaller to fit both side by side
+  imageContainer: {
+    width: 45,
+    height: 45,
     justifyContent: 'center',
     alignItems: 'center',
   },
   productImage: {
-    maxWidth: 60,
-    maxHeight: 60,
+    maxWidth: 45,
+    maxHeight: 45,
     objectFit: 'contain',
   },
   imagePlaceholder: {
-    width: 60,
-    height: 60,
+    width: 45,
+    height: 45,
     backgroundColor: '#f3f4f6',
     borderRadius: 3,
   },
@@ -553,7 +554,9 @@ export function QuotePDF({ data }: QuotePDFProps) {
         <View style={styles.table}>
           <View style={styles.tableHeader}>
             <Text style={[styles.tableHeaderText, styles.colJobNumber]}>Job #</Text>
-            <View style={styles.colImage} />
+            <View style={styles.colImages}>
+              <Text style={styles.tableHeaderText}>Images</Text>
+            </View>
             <Text style={[styles.tableHeaderText, styles.colNum]}>#</Text>
             <Text style={[styles.tableHeaderText, styles.colProduct]}>Description</Text>
             <Text style={[styles.tableHeaderText, styles.colQuantity]}>Qty</Text>
@@ -596,10 +599,19 @@ export function QuotePDF({ data }: QuotePDFProps) {
                   wrap={false}
                 >
                   <Text style={styles.colJobNumber}>{item.jobNumber || ''}</Text>
-                  <View style={styles.colImage}>
+                  <View style={styles.colImages}>
+                    {/* Product Image */}
                     {item.image ? (
-                      <View style={styles.productImageContainer}>
+                      <View style={styles.imageContainer}>
                         <Image style={styles.productImage} src={item.image} />
+                      </View>
+                    ) : (
+                      <View style={styles.imagePlaceholder} />
+                    )}
+                    {/* Fabric/Finish Image */}
+                    {item.fabricImage ? (
+                      <View style={styles.imageContainer}>
+                        <Image style={styles.productImage} src={item.fabricImage} />
                       </View>
                     ) : (
                       <View style={styles.imagePlaceholder} />

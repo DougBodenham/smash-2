@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { pdf } from '@react-pdf/renderer';
 import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
+import { PRODUCT_CATEGORIES } from '@/config/categories';
 import Image from 'next/image';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
@@ -28,6 +29,8 @@ const emptyLineItem = (): LineItemRow => ({
   jobNumberInherited: true,
   productCode: '',
   productName: '',
+  vendor: '',
+  category: '',
   quantity: 1,
   unitPrice: 0,
   listPrice: 0,
@@ -255,6 +258,106 @@ function AddressForm({
   );
 }
 
+// Searchable category combobox component
+function CategoryCombobox({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Filter categories based on search
+  const filteredCategories = PRODUCT_CATEGORIES.filter(cat =>
+    cat.toLowerCase().includes(search.toLowerCase())
+  );
+
+  // Group filtered categories by prefix
+  const groupedCategories = filteredCategories.reduce((acc, cat) => {
+    const prefix = cat.split(' - ')[0];
+    if (!acc[prefix]) acc[prefix] = [];
+    acc[prefix].push(cat);
+    return acc;
+  }, {} as Record<string, string[]>);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelect = (category: string) => {
+    onChange(category);
+    setSearch('');
+    setIsOpen(false);
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          value={isOpen ? search : value}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            if (!isOpen) setIsOpen(true);
+          }}
+          onFocus={() => {
+            setIsOpen(true);
+            setSearch('');
+          }}
+          className="w-full px-2 py-1.5 pr-7 text-sm rounded border border-gray-300 transition-colors"
+          style={{ minWidth: '160px' }}
+          placeholder="Select category"
+        />
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+        </button>
+      </div>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-72 max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg">
+          {Object.keys(groupedCategories).length === 0 ? (
+            <div className="px-3 py-2 text-sm text-gray-500">No matching categories</div>
+          ) : (
+            Object.entries(groupedCategories).map(([prefix, cats]) => (
+              <div key={prefix}>
+                <div className="px-3 py-1.5 text-xs font-semibold text-gray-500 bg-gray-50 sticky top-0">
+                  {prefix}
+                </div>
+                {cats.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => handleSelect(cat)}
+                    className={`w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors ${value === cat ? 'bg-green-50 text-green-700' : ''}`}
+                  >
+                    {cat.split(' - ')[1]}
+                  </button>
+                ))}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Image upload button component
 function ImageUploadButton({
   itemId,
@@ -450,6 +553,15 @@ export function QuoteForm() {
       ...prev,
       rows: prev.rows.map((row) =>
         row.type === 'lineItem' && row.id === id ? { ...row, image } : row
+      ),
+    }));
+  };
+
+  const updateLineItemFabricImage = (id: string, fabricImage: string | undefined) => {
+    setQuoteData((prev) => ({
+      ...prev,
+      rows: prev.rows.map((row) =>
+        row.type === 'lineItem' && row.id === id ? { ...row, fabricImage } : row
       ),
     }));
   };
@@ -843,11 +955,11 @@ export function QuoteForm() {
         </div>
 
         <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6" style={{ scrollBehavior: 'smooth' }}>
-          <table className="w-full text-sm" style={{ minWidth: '2200px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
+          <table className="w-full text-sm" style={{ minWidth: '2600px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
-                <th colSpan={5} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
+                <th colSpan={8} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
                 <th colSpan={14} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
@@ -864,8 +976,17 @@ export function QuoteForm() {
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '88px', minWidth: '88px' }}>
                   Image
                 </th>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '88px', minWidth: '88px' }}>
+                  Fabric
+                </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '280px', minWidth: '200px', maxWidth: '280px' }}>
                   Description
+                </th>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '120px', minWidth: '100px' }}>
+                  Vendor
+                </th>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '180px', minWidth: '160px' }}>
+                  Category
                 </th>
                 {/* Internal pricing columns */}
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
@@ -951,7 +1072,7 @@ export function QuoteForm() {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={20} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={23} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -983,7 +1104,7 @@ export function QuoteForm() {
                           </button>
                         </div>
                       </td>
-                      <td colSpan={21} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                      <td colSpan={24} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -1064,6 +1185,10 @@ export function QuoteForm() {
                     <td className="py-3 px-2 align-middle">
                       <ImageUploadButton itemId={item.id} currentImage={item.image} onImageChange={updateLineItemImage} />
                     </td>
+                    {/* Fabric Image */}
+                    <td className="py-3 px-2 align-middle">
+                      <ImageUploadButton itemId={item.id} currentImage={item.fabricImage} onImageChange={updateLineItemFabricImage} />
+                    </td>
                     {/* Description */}
                     <td className="py-3 px-2 align-top" style={{ maxWidth: '280px', minWidth: '200px' }}>
                       <textarea
@@ -1079,6 +1204,25 @@ export function QuoteForm() {
                         onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }}
                         onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }}
                         placeholder="Product description"
+                      />
+                    </td>
+                    {/* Vendor */}
+                    <td className="py-3 px-2 align-middle">
+                      <input
+                        type="text"
+                        value={item.vendor}
+                        onChange={(e) => updateRow(item.id, 'vendor', e.target.value)}
+                        className="w-full px-2 py-1.5 text-sm rounded border border-gray-300 transition-colors"
+                        onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }}
+                        onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }}
+                        placeholder="Vendor"
+                      />
+                    </td>
+                    {/* Category */}
+                    <td className="py-3 px-2 align-middle">
+                      <CategoryCombobox
+                        value={item.category}
+                        onChange={(value) => updateRow(item.id, 'category', value)}
                       />
                     </td>
                     {/* List Price */}

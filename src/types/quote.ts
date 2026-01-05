@@ -23,9 +23,12 @@ export interface LineItemRow {
   jobNumberInherited: boolean; // true = inherited from heading, false = manually set
   productCode: string;         // Vendor/manufacturer SKU
   productName: string;
+  vendor: string;              // Vendor/supplier name
+  category: string;            // Product category from categories list
   quantity: number;
   unitPrice: number;
-  image?: string; // Base64 data URL for product image
+  image?: string;              // Base64 data URL for product image
+  fabricImage?: string;        // Base64 data URL for fabric/finish image
   // Internal pricing fields (not shown on PDF)
   listPrice: number;           // Manufacturer's list price
   discount: number;            // Trade discount percentage
