@@ -91,6 +91,49 @@ const getCurrencySymbol = (currency: PurchasingCurrency): string => {
   return CURRENCY_OPTIONS.find(c => c.value === currency)?.symbol || '£';
 };
 
+// Collapsible section component
+function CollapsibleSection({
+  title,
+  children,
+  defaultOpen = false,
+}: {
+  title: string;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full flex items-center justify-between p-4 text-left hover:bg-gray-50 transition-colors rounded-lg"
+      >
+        <h2 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+          {title}
+        </h2>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          className={`h-5 w-5 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          style={{ color: '#6b7280' }}
+          viewBox="0 0 20 20"
+          fill="currentColor"
+        >
+          <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+        </svg>
+      </button>
+      <div
+        className={`overflow-hidden transition-all duration-200 ${isOpen ? 'max-h-[2000px] opacity-100' : 'max-h-0 opacity-0'}`}
+      >
+        <div className="p-6 pt-0">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const emptyAddress = (): Address => ({
   contactName: '',
   addressLine1: '',
@@ -483,6 +526,30 @@ export function QuoteForm() {
       .reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   };
 
+  // Calculate summary financials for internal view
+  const calculateSummaryFinancials = () => {
+    const lineItems = quoteData.rows.filter((row): row is LineItemRow => row.type === 'lineItem');
+
+    // Total Revenue (client-facing price)
+    const totalRevenue = lineItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+
+    // Total Cost (net cost in GBP + delivery costs in GBP)
+    const totalCost = lineItems.reduce((sum, item) => {
+      const netPrice = calculateNetPrice(item.listPrice, item.discount);
+      const netCostGBP = netPrice * item.quantity * item.exchangeRate;
+      const deliveryGBP = item.supplierDeliveryCost * item.exchangeRate;
+      return sum + netCostGBP + deliveryGBP;
+    }, 0);
+
+    // Total Margin £
+    const totalMargin = totalRevenue - totalCost;
+
+    // Overall Margin %
+    const overallMarginPercent = totalRevenue > 0 ? (totalMargin / totalRevenue) * 100 : 0;
+
+    return { totalRevenue, totalCost, totalMargin, overallMarginPercent };
+  };
+
   const generatePDF = async () => {
     setIsGenerating(true);
     try {
@@ -506,6 +573,7 @@ export function QuoteForm() {
   const subtotal = calculateSubtotal();
   const vat = subtotal * 0.2;
   const total = subtotal + vat;
+  const summaryFinancials = calculateSummaryFinancials();
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '95vw' }}>
@@ -606,11 +674,8 @@ export function QuoteForm() {
         </div>
       </div>
 
-      {/* Addresses Card */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
-        <h2 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
-          Addresses
-        </h2>
+      {/* Addresses - Collapsible */}
+      <CollapsibleSection title="Addresses" defaultOpen={false}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           <AddressForm
             title="Invoice Address"
@@ -636,6 +701,32 @@ export function QuoteForm() {
               address={quoteData.deliveryAddress}
               onChange={updateDeliveryAddress}
             />
+          </div>
+        </div>
+      </CollapsibleSection>
+
+      {/* Summary Financials Bar */}
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
+        <div className="flex flex-wrap items-center gap-6">
+          <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Revenue</span>
+            <span className="text-lg font-semibold" style={{ color: '#285742' }}>£{summaryFinancials.totalRevenue.toFixed(2)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Cost</span>
+            <span className="text-lg font-semibold" style={{ color: '#92400e' }}>£{summaryFinancials.totalCost.toFixed(2)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin £</span>
+            <span className="text-lg font-semibold" style={{ color: summaryFinancials.totalMargin >= 0 ? '#285742' : '#dc2626' }}>
+              £{summaryFinancials.totalMargin.toFixed(2)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1 rounded" style={{ backgroundColor: summaryFinancials.overallMarginPercent >= 20 ? '#dcfce7' : summaryFinancials.overallMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
+            <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin %</span>
+            <span className="text-lg font-bold" style={{ color: summaryFinancials.overallMarginPercent >= 20 ? '#166534' : summaryFinancials.overallMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>
+              {summaryFinancials.overallMarginPercent.toFixed(1)}%
+            </span>
           </div>
         </div>
       </div>
@@ -692,8 +783,8 @@ export function QuoteForm() {
           </div>
         </div>
 
-        <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6">
-          <table className="w-full text-sm" style={{ minWidth: '1600px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
+        <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6" style={{ scrollBehavior: 'smooth' }}>
+          <table className="w-full text-sm" style={{ minWidth: '1800px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
@@ -704,61 +795,61 @@ export function QuoteForm() {
                 <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
               </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
-                <th style={{ width: '36px' }}></th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '70px' }}>
+                <th style={{ width: '36px', minWidth: '36px' }}></th>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '70px', minWidth: '70px' }}>
                   Job #
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '90px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '100px', minWidth: '100px' }}>
                   Product Code
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '88px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '88px', minWidth: '88px' }}>
                   Image
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '280px', minWidth: '200px', maxWidth: '280px' }}>
                   Description
                 </th>
                 {/* Internal pricing columns */}
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   List Price
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '60px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
                   Disc %
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Net Price
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '60px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
                   Margin %
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '80px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
                   Margin £
                 </th>
-                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px' }}>
+                <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
                   Currency
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
                   Exch Rate
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
                   Net Cost £
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Delivery
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Delivery £
                 </th>
                 {/* Client-facing columns */}
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '90px', minWidth: '90px' }}>
                   Unit Price
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '55px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '60px', minWidth: '60px' }}>
                   Qty
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '95px', minWidth: '95px' }}>
                   Total
                 </th>
-                <th style={{ width: '40px' }}></th>
+                <th style={{ width: '40px', minWidth: '40px' }}></th>
               </tr>
             </thead>
             <tbody>
@@ -896,7 +987,7 @@ export function QuoteForm() {
                       <ImageUploadButton itemId={item.id} currentImage={item.image} onImageChange={updateLineItemImage} />
                     </td>
                     {/* Description */}
-                    <td className="py-3 px-2 align-top">
+                    <td className="py-3 px-2 align-top" style={{ maxWidth: '280px', minWidth: '200px' }}>
                       <textarea
                         value={item.productName}
                         onChange={(e) => {
@@ -917,13 +1008,13 @@ export function QuoteForm() {
                       <input type="number" min="0" step="0.01" value={item.listPrice || ''} onChange={(e) => updateRow(item.id, 'listPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0.00" />
                     </td>
                     {/* Discount % */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
                       <input type="number" min="0" max="100" step="0.1" value={item.discount || ''} onChange={(e) => updateRow(item.id, 'discount', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
                     {/* Net Price */}
                     <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{currencySymbol}{netPrice.toFixed(2)}</td>
                     {/* Margin % */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '70px' }}>
                       <input type="number" min="0" max="99" step="0.1" value={item.margin || ''} onChange={(e) => updateRow(item.id, 'margin', parseFloat(e.target.value) || 0)} className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white" onFocus={(e) => { e.target.style.borderColor = '#d97706'; e.target.style.boxShadow = '0 0 0 2px rgba(217, 119, 6, 0.1)'; }} onBlur={(e) => { e.target.style.borderColor = '#fde68a'; e.target.style.boxShadow = 'none'; }} placeholder="0" />
                     </td>
                     {/* Margin £ */}
@@ -942,7 +1033,7 @@ export function QuoteForm() {
                       </select>
                     </td>
                     {/* Exchange Rate */}
-                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8' }}>
+                    <td className="py-3 px-2 align-middle" style={{ backgroundColor: '#fefce8', minWidth: '100px' }}>
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
@@ -950,7 +1041,8 @@ export function QuoteForm() {
                           step="0.0001"
                           value={item.exchangeRate}
                           onChange={(e) => updateRow(item.id, 'exchangeRate', parseFloat(e.target.value) || 1)}
-                          className="w-full px-2 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
+                          className="w-full px-1 py-2 border border-amber-200 rounded-md text-right transition-colors text-sm bg-white"
+                          style={{ minWidth: '70px' }}
                           disabled={item.purchasingCurrency === 'GBP'}
                         />
                         {item.purchasingCurrency !== 'GBP' && (
