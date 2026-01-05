@@ -144,13 +144,15 @@ const styles = StyleSheet.create({
   },
   tableHeader: {
     flexDirection: 'row',
-    backgroundColor: colors.darkGreen,
+    backgroundColor: '#f5f5f5',
     paddingVertical: 8,
     paddingHorizontal: 6,
     alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.lightGrey,
   },
   tableHeaderText: {
-    color: colors.white,
+    color: colors.black,
     fontSize: 7,
     fontWeight: 'bold',
     textTransform: 'uppercase',
