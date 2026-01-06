@@ -3,7 +3,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
-import { mockProjects } from '@/data/mockProjects';
+import { mockProjects, standaloneJobs } from '@/data/mockProjects';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -639,11 +639,18 @@ function InvoicingTab({ job }: { job: Job }) {
 }
 
 // Find job and parent project helper
-function findJobAndProject(jobId: string): { job: Job; project: Project } | null {
+function findJobAndProject(jobId: string): { job: Job; project: Project | null; isStandalone: boolean } | null {
+  // First check standalone jobs
+  const standaloneJob = standaloneJobs.find((j) => j.id === jobId);
+  if (standaloneJob) {
+    return { job: standaloneJob, project: null, isStandalone: true };
+  }
+
+  // Then check project jobs
   for (const project of mockProjects) {
     const job = project.jobs.find((j) => j.id === jobId);
     if (job) {
-      return { job, project };
+      return { job, project, isStandalone: false };
     }
   }
   return null;
@@ -692,7 +699,7 @@ export function JobHub({ jobId }: { jobId: string }) {
     );
   }
 
-  const { project } = baseData;
+  const { project, isStandalone } = baseData;
   // Apply date overrides
   const job: Job = {
     ...baseData.job,
@@ -706,43 +713,75 @@ export function JobHub({ jobId }: { jobId: string }) {
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
       {/* Header */}
       <div className="mb-6">
-        <Link
-          href={`/project/${project.id}`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
-          style={{ color: '#285742' }}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
-          </svg>
-          Back to Project
-        </Link>
+        {isStandalone ? (
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Dashboard
+          </Link>
+        ) : (
+          <Link
+            href={`/project/${project!.id}`}
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Project
+          </Link>
+        )}
 
         <div className="flex items-start justify-between">
           <div>
             <h1 className="text-2xl font-bold" style={{ color: '#100c08' }}>
-              <span className="font-mono mr-2" style={{ color: '#285742' }}>{job.jobNumber}</span>
+              <span className="font-mono mr-2" style={{ color: isStandalone ? '#f59e0b' : '#285742' }}>{job.jobNumber}</span>
               <span className="mx-2 text-gray-300">—</span>
               {job.jobName}
             </h1>
-            <p className="text-base mt-1 text-gray-600">
-              <Link href={`/project/${project.id}`} className="hover:underline" style={{ color: '#285742' }}>
-                {project.projectName}
-              </Link>
-              <span className="mx-2">•</span>
-              {project.clientName}
-            </p>
+            {isStandalone ? (
+              <p className="text-base mt-1 text-gray-600">
+                <span style={{ color: '#f59e0b' }}>{job.clientName}</span>
+                <span className="mx-2">•</span>
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
+                  Quick Order
+                </span>
+              </p>
+            ) : (
+              <p className="text-base mt-1 text-gray-600">
+                <Link href={`/project/${project!.id}`} className="hover:underline" style={{ color: '#285742' }}>
+                  {project!.projectName}
+                </Link>
+                <span className="mx-2">•</span>
+                {project!.clientName}
+              </p>
+            )}
           </div>
 
           {/* Status Badge */}
-          <div
-            className="px-4 py-2 rounded-lg font-medium capitalize"
-            style={{
-              backgroundColor: statusColors[project.status].bg,
-              color: statusColors[project.status].color,
-            }}
-          >
-            {project.status}
-          </div>
+          {isStandalone ? (
+            <div
+              className="px-4 py-2 rounded-lg font-medium"
+              style={{ backgroundColor: '#fef3c7', color: '#92400e' }}
+            >
+              Quick Order
+            </div>
+          ) : (
+            <div
+              className="px-4 py-2 rounded-lg font-medium capitalize"
+              style={{
+                backgroundColor: statusColors[project!.status].bg,
+                color: statusColors[project!.status].color,
+              }}
+            >
+              {project!.status}
+            </div>
+          )}
         </div>
       </div>
 

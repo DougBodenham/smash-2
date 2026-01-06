@@ -10,9 +10,11 @@ import {
   groupProjectsByClient,
   calculateDashboardSummary,
   getProjectsByFY,
+  getStandaloneJobsByFY,
 } from '@/data/mockProjects';
 import { FinancialYear } from '@/types/project';
 import { CreateProjectModal } from './CreateProjectModal';
+import { QuickOrderModal } from './QuickOrderModal';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -465,11 +467,142 @@ function StatusSection({
   );
 }
 
+// Quick Orders Section Component
+function QuickOrdersSection({
+  jobs,
+  onJobDateChange,
+}: {
+  jobs: Job[];
+  onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
+}) {
+  const [isExpanded, setIsExpanded] = useState(true);
+
+  const totalValue = jobs.reduce((sum, j) => sum + j.value, 0);
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+      {/* Section Header */}
+      <div
+        className="flex items-center justify-between px-5 py-4 cursor-pointer transition-colors"
+        style={{ backgroundColor: '#f59e0b08' }}
+        onClick={() => setIsExpanded(!isExpanded)}
+      >
+        <div className="flex items-center gap-3">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className={`h-5 w-5 transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+            style={{ color: '#f59e0b' }}
+            viewBox="0 0 20 20"
+            fill="currentColor"
+          >
+            <path
+              fillRule="evenodd"
+              d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <h2 className="text-lg font-semibold uppercase tracking-wide" style={{ color: '#f59e0b' }}>
+            Quick Orders
+          </h2>
+          <span
+            className="text-xs px-2.5 py-1 rounded-full font-medium"
+            style={{ backgroundColor: '#f59e0b15', color: '#f59e0b' }}
+          >
+            {jobs.length} job{jobs.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+        <div className="text-sm font-semibold" style={{ color: '#f59e0b' }}>
+          {formatCurrency(totalValue)}
+        </div>
+      </div>
+
+      {/* Section Content */}
+      {isExpanded && jobs.length > 0 && (
+        <div className="border-t border-gray-100">
+          {/* Column Headers */}
+          <div className="flex items-center py-2 px-4 text-xs font-medium uppercase tracking-wide text-gray-500 bg-gray-50/50 border-b border-gray-100">
+            <div className="flex-1">Client / Job</div>
+            <div className="w-24 text-right">Value</div>
+            <div className="w-16 text-right">Margin</div>
+            <div className="w-24 text-right">Delivery</div>
+            <div className="w-24 text-right">Close</div>
+          </div>
+
+          {/* Jobs */}
+          {jobs.map((job) => (
+            <div
+              key={job.id}
+              className="flex items-center py-2.5 px-4 hover:bg-gray-50 transition-colors border-b border-gray-100/50 last:border-b-0"
+            >
+              {/* Client + Job Number + Name */}
+              <Link
+                href={`/job/${job.id}`}
+                className="flex-1 min-w-0 flex items-center gap-2 hover:underline"
+              >
+                <span className="text-sm font-medium" style={{ color: '#f59e0b' }}>
+                  {job.clientName}
+                </span>
+                <span className="text-gray-300">—</span>
+                <span className="text-xs font-mono px-2 py-0.5 rounded flex-shrink-0" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
+                  {job.jobNumber}
+                </span>
+                <span className="text-sm text-gray-700 truncate">
+                  {job.jobName}
+                </span>
+              </Link>
+
+              {/* Value */}
+              <div className="w-24 text-right">
+                <span className="text-sm text-gray-600">{formatFullCurrency(job.value)}</span>
+              </div>
+
+              {/* Margin */}
+              <div className="w-16 text-right">
+                <span
+                  className="text-sm font-medium"
+                  style={{
+                    color: job.marginPercent >= 30 ? '#166534' : job.marginPercent >= 25 ? '#92400e' : '#dc2626',
+                  }}
+                >
+                  {job.marginPercent.toFixed(1)}%
+                </span>
+              </div>
+
+              {/* Client Delivery Date */}
+              <div className="w-24 text-right">
+                <EditableDate
+                  value={job.deliveryDate}
+                  onChange={(newDate) => onJobDateChange(job.id, 'deliveryDate', newDate)}
+                />
+              </div>
+
+              {/* Close Date */}
+              <div className="w-24 text-right">
+                <EditableDate
+                  value={job.orderCloseDate}
+                  onChange={(newDate) => onJobDateChange(job.id, 'orderCloseDate', newDate)}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isExpanded && jobs.length === 0 && (
+        <div className="py-8 text-center text-gray-500 text-sm border-t border-gray-100">
+          No quick orders in this financial year
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Main Dashboard Component
 export function Dashboard() {
   const [selectedFY, setSelectedFY] = useState<FinancialYear>(getCurrentFY());
   const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
   const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
+  const [showQuickOrderModal, setShowQuickOrderModal] = useState(false);
 
   // Calculate summary for selected FY
   const summary = useMemo(() => calculateDashboardSummary(selectedFY), [selectedFY]);
@@ -508,6 +641,17 @@ export function Dashboard() {
   const wonProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('won', selectedFY)), [jobDates, selectedFY]);
   const deliveredProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('delivered', selectedFY)), [jobDates, selectedFY]);
 
+  // Get standalone jobs (Quick Orders) for selected FY
+  const standaloneJobs = useMemo(() => {
+    const jobs = getStandaloneJobsByFY(selectedFY);
+    // Apply any local date overrides
+    return jobs.map(job => ({
+      ...job,
+      deliveryDate: jobDates[job.id]?.deliveryDate ?? job.deliveryDate,
+      orderCloseDate: jobDates[job.id]?.orderCloseDate ?? job.orderCloseDate,
+    }));
+  }, [selectedFY, jobDates]);
+
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1400px' }}>
       {/* Header */}
@@ -542,15 +686,15 @@ export function Dashboard() {
           </div>
 
           {/* Quick Order Button (subtle) */}
-          <Link
-            href="/order/quick"
+          <button
+            onClick={() => setShowQuickOrderModal(true)}
             className="px-3 py-2 text-sm font-medium rounded-lg transition-colors border"
             style={{ color: '#285742', borderColor: '#28574240', backgroundColor: 'transparent' }}
             onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.08)')}
             onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
           >
             + Quick Order
-          </Link>
+          </button>
 
           {/* New Project Button (primary) */}
           <button
@@ -569,6 +713,12 @@ export function Dashboard() {
       <CreateProjectModal
         isOpen={showCreateProjectModal}
         onClose={() => setShowCreateProjectModal(false)}
+      />
+
+      {/* Quick Order Modal */}
+      <QuickOrderModal
+        isOpen={showQuickOrderModal}
+        onClose={() => setShowQuickOrderModal(false)}
       />
 
       {/* Summary Cards */}
@@ -650,6 +800,14 @@ export function Dashboard() {
             projects={deliveredProjects}
             onJobDateChange={handleJobDateChange}
           />
+
+          {/* Quick Orders Section - only show if there are any */}
+          {standaloneJobs.length > 0 && (
+            <QuickOrdersSection
+              jobs={standaloneJobs}
+              onJobDateChange={handleJobDateChange}
+            />
+          )}
         </div>
       )}
 

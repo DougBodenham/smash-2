@@ -90,6 +90,80 @@ const createJob = (
   deliveryDate,
 });
 
+// Create standalone job (Quick Order - no parent project)
+const createStandaloneJob = (
+  jobNumber: string,
+  jobName: string,
+  value: number,
+  marginPercent: number,
+  clientName: string,
+  subsidiary: string,
+  currency: string,
+  orderCloseDate?: string,
+  deliveryDate?: string
+): Job => ({
+  id: generateId(),
+  jobNumber,
+  jobName,
+  value,
+  marginPercent,
+  projectId: 'standalone',
+  isStandalone: true,
+  clientName,
+  subsidiary,
+  currency,
+  orderCloseDate,
+  deliveryDate,
+});
+
+// Standalone Jobs (Quick Orders)
+export const standaloneJobs: Job[] = [
+  createStandaloneJob(
+    'QO-001',
+    'Single Chair Replacement',
+    850,
+    35,
+    'Goldman Sachs',
+    'TFP Limited',
+    'GBP',
+    addDays(today, 7),
+    addDays(today, 21)
+  ),
+  createStandaloneJob(
+    'QO-002',
+    'Desk Accessories Order',
+    2400,
+    42,
+    'Deloitte',
+    'TFP Limited',
+    'GBP',
+    addDays(today, 3),
+    addDays(today, 14)
+  ),
+  createStandaloneJob(
+    'QO-003',
+    'Emergency Monitor Arms',
+    1200,
+    38,
+    'HSBC',
+    'TFP Limited',
+    'GBP',
+    subtractDays(today, 2),
+    addDays(today, 5)
+  ),
+  createStandaloneJob(
+    'QO-004',
+    'Meeting Room Chairs x6',
+    4800,
+    32,
+    'Barclays',
+    'TFP BV',
+    'EUR',
+    addDays(today, 10),
+    addDays(today, 30)
+  ),
+];
+
 // Mock Projects with Jobs - spanning multiple financial years
 export const mockProjects: Project[] = [
   // ==========================================
@@ -309,6 +383,16 @@ export const groupProjectsByClient = (projects: Project[]): Record<string, Proje
     acc[project.clientName].push(project);
     return acc;
   }, {} as Record<string, Project[]>);
+};
+
+// Get standalone jobs (Quick Orders)
+export const getStandaloneJobs = (): Job[] => {
+  return standaloneJobs;
+};
+
+// Get standalone jobs filtered by financial year
+export const getStandaloneJobsByFY = (fy: FinancialYear): Job[] => {
+  return standaloneJobs.filter(job => isDateInFY(job.deliveryDate, fy));
 };
 
 // Calculate dashboard summary for a specific FY

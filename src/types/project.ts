@@ -11,6 +11,11 @@ export interface Job {
   orderCloseDate?: string; // ISO date string - for Pipeline/Appointed
   deliveryDate?: string;   // ISO date string - for Won/Delivered
   projectId: string;
+  // Standalone job fields (Quick Order - no parent project)
+  isStandalone?: boolean;
+  clientName?: string;    // Required for standalone jobs
+  subsidiary?: string;    // Required for standalone jobs
+  currency?: string;      // Required for standalone jobs
 }
 
 export interface Project {
