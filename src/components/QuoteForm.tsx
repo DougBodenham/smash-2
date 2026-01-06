@@ -823,19 +823,54 @@ function InsertMenu({
   onInsertLineItem: (index: number) => void;
   variant?: 'light' | 'dark' | 'cream';
 }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+
+  // Update menu position when opening
+  const updateMenuPosition = () => {
+    if (buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setMenuPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+      });
+    }
+  };
 
   // Close menu when clicking outside
   useEffect(() => {
     if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const clickedInsideButton = buttonRef.current?.contains(target);
+      const clickedInsideMenu = menuRef.current?.contains(target);
+      if (!clickedInsideButton && !clickedInsideMenu) {
         onToggle(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onToggle]);
+
+  // Update position on scroll/resize
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleUpdate = () => updateMenuPosition();
+    window.addEventListener('scroll', handleUpdate, true);
+    window.addEventListener('resize', handleUpdate);
+    return () => {
+      window.removeEventListener('scroll', handleUpdate, true);
+      window.removeEventListener('resize', handleUpdate);
+    };
+  }, [isOpen]);
+
+  const handleToggle = () => {
+    if (!isOpen) {
+      updateMenuPosition();
+    }
+    onToggle(isOpen ? null : rowId);
+  };
 
   const buttonColors = {
     light: 'text-gray-400 hover:text-gray-600',
@@ -844,10 +879,11 @@ function InsertMenu({
   };
 
   return (
-    <div ref={menuRef} className="relative">
+    <div className="relative">
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => onToggle(isOpen ? null : rowId)}
+        onClick={handleToggle}
         className={`p-0.5 transition-colors ${buttonColors[variant]} ${isOpen ? '!opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
         title="Insert row below"
       >
@@ -856,35 +892,45 @@ function InsertMenu({
         </svg>
       </button>
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1 z-50 bg-white rounded-md shadow-lg border border-gray-200 py-1 min-w-[160px]">
-          <button
-            type="button"
-            onClick={() => onInsertHeading(index)}
-            className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
-            style={{ color: '#285742' }}
+        <Portal>
+          <div
+            ref={menuRef}
+            className="fixed bg-white rounded-md shadow-lg border border-gray-200 py-1 min-w-[160px]"
+            style={{
+              top: menuPos.top,
+              left: menuPos.left,
+              zIndex: 9999,
+            }}
           >
-            <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#285742' }}></span>
-            Insert Heading
-          </button>
-          <button
-            type="button"
-            onClick={() => onInsertSubheading(index)}
-            className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
-            style={{ color: '#92400e' }}
-          >
-            <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#e4e4ce' }}></span>
-            Insert Subheading
-          </button>
-          <button
-            type="button"
-            onClick={() => onInsertLineItem(index)}
-            className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
-            style={{ color: '#374151' }}
-          >
-            <span className="w-2 h-2 rounded-sm border border-gray-300"></span>
-            Insert Item
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => onInsertHeading(index)}
+              className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
+              style={{ color: '#285742' }}
+            >
+              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#285742' }}></span>
+              Insert Heading
+            </button>
+            <button
+              type="button"
+              onClick={() => onInsertSubheading(index)}
+              className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
+              style={{ color: '#92400e' }}
+            >
+              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#e4e4ce' }}></span>
+              Insert Subheading
+            </button>
+            <button
+              type="button"
+              onClick={() => onInsertLineItem(index)}
+              className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors flex items-center gap-2"
+              style={{ color: '#374151' }}
+            >
+              <span className="w-2 h-2 rounded-sm border border-gray-300"></span>
+              Insert Item
+            </button>
+          </div>
+        </Portal>
       )}
     </div>
   );
