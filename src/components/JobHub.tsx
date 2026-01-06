@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import { mockProjects } from '@/data/mockProjects';
@@ -10,11 +10,21 @@ const formatCurrency = (value: number): string => {
   return `£${value.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 };
 
-// Format date
+// Format date - compact format "15 Jan 26"
 const formatDate = (dateStr: string | undefined): string => {
   if (!dateStr) return '—';
   const date = new Date(dateStr);
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = date.getDate();
+  const month = date.toLocaleDateString('en-GB', { month: 'short' });
+  const year = date.getFullYear().toString().slice(-2);
+  return `${day} ${month} ${year}`;
+};
+
+// Convert date string to input format (YYYY-MM-DD)
+const toInputFormat = (dateStr: string | undefined): string => {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  return date.toISOString().split('T')[0];
 };
 
 // Get date status for colour coding
@@ -29,10 +39,11 @@ const getDateStatus = (dateStr: string | undefined): 'past' | 'soon' | 'normal' 
   return 'normal';
 };
 
+// Date colors for status
 const dateColors = {
-  past: { bg: '#fef2f2', color: '#dc2626', text: 'Overdue' },
-  soon: { bg: '#fffbeb', color: '#d97706', text: 'Approaching' },
-  normal: { bg: '#f3f4f6', color: '#374151', text: '' },
+  past: { bg: '#fef2f2', color: '#dc2626' },
+  soon: { bg: '#fffbeb', color: '#d97706' },
+  normal: { bg: 'transparent', color: '#6b7280' },
 };
 
 // Status colors for project
@@ -226,6 +237,91 @@ const invoiceStatusColors: Record<InvoiceStatus, { bg: string; color: string }> 
   paid: { bg: '#dcfce7', color: '#166534' },
   'part-paid': { bg: '#fef3c7', color: '#92400e' },
 };
+
+// Editable Date Component
+function EditableDate({
+  value,
+  onChange,
+  placeholder = '—',
+  size = 'normal',
+}: {
+  value: string | undefined;
+  onChange: (newDate: string) => void;
+  placeholder?: string;
+  size?: 'normal' | 'large';
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(toInputFormat(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dateStatus = getDateStatus(value);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    setEditValue(toInputFormat(value));
+  }, [value]);
+
+  const handleSave = () => {
+    setIsEditing(false);
+    if (editValue) {
+      onChange(editValue);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSave();
+    } else if (e.key === 'Escape') {
+      setIsEditing(false);
+      setEditValue(toInputFormat(value));
+    }
+  };
+
+  if (isEditing) {
+    return (
+      <input
+        ref={inputRef}
+        type="date"
+        value={editValue}
+        onChange={(e) => setEditValue(e.target.value)}
+        onBlur={handleSave}
+        onKeyDown={handleKeyDown}
+        className={`${size === 'large' ? 'text-sm' : 'text-xs'} px-1 py-0.5 border border-gray-300 rounded w-32 focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500`}
+        onClick={(e) => e.stopPropagation()}
+      />
+    );
+  }
+
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        setIsEditing(true);
+      }}
+      className={`group relative ${size === 'large' ? 'text-base' : 'text-xs'} px-2 py-1 rounded transition-all hover:ring-1 hover:ring-gray-300 font-medium`}
+      style={{
+        backgroundColor: dateColors[dateStatus].bg || '#f3f4f6',
+        color: dateColors[dateStatus].color,
+      }}
+    >
+      {value ? formatDate(value) : placeholder}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        className="h-3 w-3 absolute -right-0.5 -top-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+        style={{ color: '#6b7280' }}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+      >
+        <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+      </svg>
+    </button>
+  );
+}
 
 // NetSuite placeholder
 function NetSuitePlaceholder() {
@@ -440,7 +536,7 @@ function DeliveryTab({ job }: { job: Job }) {
                 <span
                   className="text-sm px-2 py-1 rounded"
                   style={{
-                    backgroundColor: dateColors[expectedStatus].bg,
+                    backgroundColor: dateColors[expectedStatus].bg || '#f3f4f6',
                     color: dateColors[expectedStatus].color,
                   }}
                 >
@@ -555,14 +651,25 @@ function findJobAndProject(jobId: string): { job: Job; project: Project } | null
 
 // Main JobHub Component
 export function JobHub({ jobId }: { jobId: string }) {
-  const data = useMemo(() => findJobAndProject(jobId), [jobId]);
+  const baseData = useMemo(() => findJobAndProject(jobId), [jobId]);
   const [activeTab, setActiveTab] = useState<TabId>('quotes');
+  const [jobDates, setJobDates] = useState<{ deliveryDate?: string; orderCloseDate?: string }>({});
 
   // Mock state for ops/finance closed
   const [opsClosed] = useState(false);
   const [financeClosed] = useState(false);
 
-  if (!data) {
+  // Handler for date changes
+  const handleDateChange = (field: 'deliveryDate' | 'orderCloseDate', value: string) => {
+    setJobDates((prev) => ({
+      ...prev,
+      [field]: value,
+    }));
+    // TODO: Save to database
+    console.log(`Updated ${field} to ${value}`);
+  };
+
+  if (!baseData) {
     return (
       <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
         <div className="mb-8">
@@ -585,9 +692,14 @@ export function JobHub({ jobId }: { jobId: string }) {
     );
   }
 
-  const { job, project } = data;
-  const orderCloseStatus = getDateStatus(job.orderCloseDate);
-  const deliveryStatus = getDateStatus(job.deliveryDate);
+  const { project } = baseData;
+  // Apply date overrides
+  const job: Job = {
+    ...baseData.job,
+    deliveryDate: jobDates.deliveryDate ?? baseData.job.deliveryDate,
+    orderCloseDate: jobDates.orderCloseDate ?? baseData.job.orderCloseDate,
+  };
+
   const marginAmount = job.value * (job.marginPercent / 100);
 
   return (
@@ -657,27 +769,19 @@ export function JobHub({ jobId }: { jobId: string }) {
           </div>
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Order Close</div>
-            <div
-              className="text-base font-medium px-2 py-0.5 rounded inline-block"
-              style={{
-                backgroundColor: dateColors[orderCloseStatus].bg,
-                color: dateColors[orderCloseStatus].color,
-              }}
-            >
-              {formatDate(job.orderCloseDate)}
-            </div>
+            <EditableDate
+              value={job.orderCloseDate}
+              onChange={(newDate) => handleDateChange('orderCloseDate', newDate)}
+              size="large"
+            />
           </div>
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Client Delivery</div>
-            <div
-              className="text-base font-medium px-2 py-0.5 rounded inline-block"
-              style={{
-                backgroundColor: dateColors[deliveryStatus].bg,
-                color: dateColors[deliveryStatus].color,
-              }}
-            >
-              {formatDate(job.deliveryDate)}
-            </div>
+            <EditableDate
+              value={job.deliveryDate}
+              onChange={(newDate) => handleDateChange('deliveryDate', newDate)}
+              size="large"
+            />
           </div>
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Ops Closed</div>

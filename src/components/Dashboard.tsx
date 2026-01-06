@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import {
@@ -43,12 +43,117 @@ const getDateStatus = (dateStr: string | undefined): 'past' | 'soon' | 'normal' 
   return 'normal';
 };
 
-// Format date for display
+// Format date for display - compact format "15 Jan 26"
 const formatDate = (dateStr: string | undefined): string => {
   if (!dateStr) return '—';
   const date = new Date(dateStr);
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = date.getDate();
+  const month = date.toLocaleDateString('en-GB', { month: 'short' });
+  const year = date.getFullYear().toString().slice(-2);
+  return `${day} ${month} ${year}`;
 };
+
+// Convert date string to input format (YYYY-MM-DD)
+const toInputFormat = (dateStr: string | undefined): string => {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  return date.toISOString().split('T')[0];
+};
+
+// Get latest delivery date from project jobs
+const getProjectDeliveryDate = (project: Project): string | undefined => {
+  const dates = project.jobs
+    .map((j) => j.deliveryDate)
+    .filter((d): d is string => !!d)
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+  return dates[0];
+};
+
+// Date colors for status
+const dateColors = {
+  past: { bg: '#fef2f2', color: '#dc2626' },
+  soon: { bg: '#fffbeb', color: '#d97706' },
+  normal: { bg: 'transparent', color: '#6b7280' },
+};
+
+// Editable Date Component
+function EditableDate({
+  value,
+  onChange,
+  placeholder = '—',
+}: {
+  value: string | undefined;
+  onChange: (newDate: string) => void;
+  placeholder?: string;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(toInputFormat(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dateStatus = getDateStatus(value);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [isEditing]);
+
+  const handleSave = () => {
+    setIsEditing(false);
+    if (editValue) {
+      onChange(editValue);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSave();
+    } else if (e.key === 'Escape') {
+      setIsEditing(false);
+      setEditValue(toInputFormat(value));
+    }
+  };
+
+  if (isEditing) {
+    return (
+      <input
+        ref={inputRef}
+        type="date"
+        value={editValue}
+        onChange={(e) => setEditValue(e.target.value)}
+        onBlur={handleSave}
+        onKeyDown={handleKeyDown}
+        className="text-xs px-1 py-0.5 border border-gray-300 rounded w-28 focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500"
+        onClick={(e) => e.stopPropagation()}
+      />
+    );
+  }
+
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        setIsEditing(true);
+      }}
+      className="group relative text-xs px-2 py-1 rounded transition-all hover:ring-1 hover:ring-gray-300"
+      style={{
+        backgroundColor: dateColors[dateStatus].bg,
+        color: dateColors[dateStatus].color,
+      }}
+    >
+      {value ? formatDate(value) : placeholder}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        className="h-3 w-3 absolute -right-0.5 -top-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+        style={{ color: '#6b7280' }}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+      >
+        <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+      </svg>
+    </button>
+  );
+}
 
 // Summary Card Component
 function SummaryCard({
@@ -94,13 +199,15 @@ function ProjectRow({
   project,
   isExpanded,
   onToggle,
-  keyDateField,
+  onJobDateChange,
 }: {
   project: Project;
   isExpanded: boolean;
   onToggle: () => void;
-  keyDateField: 'orderCloseDate' | 'deliveryDate';
+  onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
 }) {
+  const projectDeliveryDate = getProjectDeliveryDate(project);
+
   return (
     <div className="border-b border-gray-100 last:border-b-0">
       {/* Project Header */}
@@ -139,14 +246,14 @@ function ProjectRow({
         </div>
 
         {/* Value */}
-        <div className="w-28 text-right">
+        <div className="w-24 text-right">
           <span className="text-sm font-semibold" style={{ color: '#100c08' }}>
             {formatFullCurrency(project.totalValue)}
           </span>
         </div>
 
         {/* Margin */}
-        <div className="w-20 text-right">
+        <div className="w-16 text-right">
           <span
             className="text-sm font-medium"
             style={{
@@ -157,62 +264,84 @@ function ProjectRow({
           </span>
         </div>
 
-        {/* Jobs Count */}
-        <div className="w-16 text-right text-xs text-gray-500">
-          {project.jobs.length} job{project.jobs.length !== 1 ? 's' : ''}
+        {/* Client Delivery Date */}
+        <div className="w-24 text-right">
+          {projectDeliveryDate ? (
+            <span
+              className="text-xs px-2 py-1 rounded"
+              style={{
+                backgroundColor: dateColors[getDateStatus(projectDeliveryDate)].bg,
+                color: dateColors[getDateStatus(projectDeliveryDate)].color,
+              }}
+            >
+              {formatDate(projectDeliveryDate)}
+            </span>
+          ) : (
+            <span className="text-xs text-gray-400">—</span>
+          )}
+        </div>
+
+        {/* Close Date - blank at project level */}
+        <div className="w-24 text-right">
+          <span className="text-xs text-gray-400">—</span>
         </div>
       </div>
 
       {/* Expanded Jobs */}
       {isExpanded && (
         <div className="bg-gray-50/50 border-t border-gray-100">
-          {project.jobs.map((job) => {
-            const keyDate = keyDateField === 'orderCloseDate' ? job.orderCloseDate : job.deliveryDate;
-            const dateStatus = getDateStatus(keyDate);
-            const dateColors = {
-              past: { bg: '#fef2f2', color: '#dc2626' },
-              soon: { bg: '#fffbeb', color: '#d97706' },
-              normal: { bg: 'transparent', color: '#6b7280' },
-            };
-
-            return (
+          {project.jobs.map((job) => (
+            <div
+              key={job.id}
+              className="flex items-center py-2.5 px-4 pl-12 hover:bg-gray-100/50 transition-colors border-b border-gray-100/50 last:border-b-0"
+            >
+              {/* Job Number + Name */}
               <Link
-                key={job.id}
                 href={`/job/${job.id}`}
-                className="flex items-center py-2.5 px-4 pl-12 hover:bg-gray-100/50 transition-colors border-b border-gray-100/50 last:border-b-0"
+                className="flex-1 min-w-0 flex items-center gap-2 hover:underline"
               >
-                {/* Job Number */}
-                <div className="w-24">
-                  <span className="text-xs font-mono px-2 py-0.5 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
-                    {job.jobNumber}
-                  </span>
-                </div>
-
-                {/* Job Name */}
-                <div className="flex-1 text-sm text-gray-700 truncate pr-4">
+                <span className="text-xs font-mono px-2 py-0.5 rounded flex-shrink-0" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
+                  {job.jobNumber}
+                </span>
+                <span className="text-sm text-gray-700 truncate">
                   {job.jobName}
-                </div>
-
-                {/* Value */}
-                <div className="w-28 text-right">
-                  <span className="text-sm text-gray-600">{formatFullCurrency(job.value)}</span>
-                </div>
-
-                {/* Key Date */}
-                <div className="w-36 text-right">
-                  <span
-                    className="text-xs px-2 py-1 rounded"
-                    style={{
-                      backgroundColor: dateColors[dateStatus].bg,
-                      color: dateColors[dateStatus].color,
-                    }}
-                  >
-                    {formatDate(keyDate)}
-                  </span>
-                </div>
+                </span>
               </Link>
-            );
-          })}
+
+              {/* Value */}
+              <div className="w-24 text-right">
+                <span className="text-sm text-gray-600">{formatFullCurrency(job.value)}</span>
+              </div>
+
+              {/* Margin */}
+              <div className="w-16 text-right">
+                <span
+                  className="text-sm font-medium"
+                  style={{
+                    color: job.marginPercent >= 30 ? '#166534' : job.marginPercent >= 25 ? '#92400e' : '#dc2626',
+                  }}
+                >
+                  {job.marginPercent.toFixed(1)}%
+                </span>
+              </div>
+
+              {/* Client Delivery Date */}
+              <div className="w-24 text-right">
+                <EditableDate
+                  value={job.deliveryDate}
+                  onChange={(newDate) => onJobDateChange(job.id, 'deliveryDate', newDate)}
+                />
+              </div>
+
+              {/* Close Date */}
+              <div className="w-24 text-right">
+                <EditableDate
+                  value={job.orderCloseDate}
+                  onChange={(newDate) => onJobDateChange(job.id, 'orderCloseDate', newDate)}
+                />
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -225,15 +354,13 @@ function StatusSection({
   status,
   projects,
   defaultExpanded,
-  keyDateField,
-  keyDateLabel,
+  onJobDateChange,
 }: {
   title: string;
   status: ProjectStatus;
   projects: Project[];
   defaultExpanded?: boolean;
-  keyDateField: 'orderCloseDate' | 'deliveryDate';
-  keyDateLabel: string;
+  onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
 }) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded ?? false);
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
@@ -303,10 +430,11 @@ function StatusSection({
           {/* Column Headers */}
           <div className="flex items-center py-2 px-4 text-xs font-medium uppercase tracking-wide text-gray-500 bg-gray-50/50 border-b border-gray-100">
             <div className="w-7"></div>
-            <div className="flex-1">Project</div>
-            <div className="w-28 text-right">Value</div>
-            <div className="w-20 text-right">Margin</div>
-            <div className="w-16 text-right">Jobs</div>
+            <div className="flex-1">Project / Job</div>
+            <div className="w-24 text-right">Value</div>
+            <div className="w-16 text-right">Margin</div>
+            <div className="w-24 text-right">Delivery</div>
+            <div className="w-24 text-right">Close</div>
           </div>
 
           {/* Projects grouped by client */}
@@ -318,7 +446,7 @@ function StatusSection({
                   project={project}
                   isExpanded={expandedProjects.has(project.id)}
                   onToggle={() => toggleProject(project.id)}
-                  keyDateField={keyDateField}
+                  onJobDateChange={onJobDateChange}
                 />
               ))}
             </div>
@@ -338,12 +466,38 @@ function StatusSection({
 // Main Dashboard Component
 export function Dashboard() {
   const [selectedFY, setSelectedFY] = useState(getCurrentFY());
+  const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
   const summary = useMemo(() => calculateDashboardSummary(), []);
 
-  const pipelineProjects = useMemo(() => getProjectsByStatus('pipeline'), []);
-  const appointedProjects = useMemo(() => getProjectsByStatus('appointed'), []);
-  const wonProjects = useMemo(() => getProjectsByStatus('won'), []);
-  const deliveredProjects = useMemo(() => getProjectsByStatus('delivered'), []);
+  // Handler for job date changes (local state for now)
+  const handleJobDateChange = (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => {
+    setJobDates((prev) => ({
+      ...prev,
+      [jobId]: {
+        ...prev[jobId],
+        [field]: value,
+      },
+    }));
+    // TODO: Save to database
+    console.log(`Updated job ${jobId} ${field} to ${value}`);
+  };
+
+  // Apply local date overrides to projects
+  const applyDateOverrides = (projects: Project[]): Project[] => {
+    return projects.map((project) => ({
+      ...project,
+      jobs: project.jobs.map((job) => ({
+        ...job,
+        deliveryDate: jobDates[job.id]?.deliveryDate ?? job.deliveryDate,
+        orderCloseDate: jobDates[job.id]?.orderCloseDate ?? job.orderCloseDate,
+      })),
+    }));
+  };
+
+  const pipelineProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('pipeline')), [jobDates]);
+  const appointedProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('appointed')), [jobDates]);
+  const wonProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('won')), [jobDates]);
+  const deliveredProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('delivered')), [jobDates]);
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1400px' }}>
@@ -434,29 +588,25 @@ export function Dashboard() {
           status="pipeline"
           projects={pipelineProjects}
           defaultExpanded={true}
-          keyDateField="orderCloseDate"
-          keyDateLabel="Order Close"
+          onJobDateChange={handleJobDateChange}
         />
         <StatusSection
           title="Appointed"
           status="appointed"
           projects={appointedProjects}
-          keyDateField="orderCloseDate"
-          keyDateLabel="Order Close"
+          onJobDateChange={handleJobDateChange}
         />
         <StatusSection
           title="Won"
           status="won"
           projects={wonProjects}
-          keyDateField="deliveryDate"
-          keyDateLabel="Delivery"
+          onJobDateChange={handleJobDateChange}
         />
         <StatusSection
           title="Delivered"
           status="delivered"
           projects={deliveredProjects}
-          keyDateField="deliveryDate"
-          keyDateLabel="Delivery"
+          onJobDateChange={handleJobDateChange}
         />
       </div>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import { mockProjects } from '@/data/mockProjects';
@@ -10,11 +10,21 @@ const formatCurrency = (value: number): string => {
   return `£${value.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 };
 
-// Format date
+// Format date - compact format "15 Jan 26"
 const formatDate = (dateStr: string | undefined): string => {
   if (!dateStr) return '—';
   const date = new Date(dateStr);
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = date.getDate();
+  const month = date.toLocaleDateString('en-GB', { month: 'short' });
+  const year = date.getFullYear().toString().slice(-2);
+  return `${day} ${month} ${year}`;
+};
+
+// Convert date string to input format (YYYY-MM-DD)
+const toInputFormat = (dateStr: string | undefined): string => {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  return date.toISOString().split('T')[0];
 };
 
 // Get date status for colour coding
@@ -27,6 +37,22 @@ const getDateStatus = (dateStr: string | undefined): 'past' | 'soon' | 'normal' 
   if (diffDays < 0) return 'past';
   if (diffDays <= 7) return 'soon';
   return 'normal';
+};
+
+// Get latest delivery date from project jobs
+const getProjectDeliveryDate = (project: Project): string | undefined => {
+  const dates = project.jobs
+    .map((j) => j.deliveryDate)
+    .filter((d): d is string => !!d)
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+  return dates[0];
+};
+
+// Date colors for status
+const dateColors = {
+  past: { bg: '#fef2f2', color: '#dc2626' },
+  soon: { bg: '#fffbeb', color: '#d97706' },
+  normal: { bg: 'transparent', color: '#6b7280' },
 };
 
 // Status options
@@ -79,17 +105,97 @@ const generateMockQuotes = (project: Project): QuoteVersion[] => {
   }));
 };
 
-// Jobs Table Component
-function JobsTable({ jobs, projectStatus }: { jobs: Job[]; projectStatus: ProjectStatus }) {
-  const keyDateField = projectStatus === 'pipeline' || projectStatus === 'appointed' ? 'orderCloseDate' : 'deliveryDate';
-  const keyDateLabel = projectStatus === 'pipeline' || projectStatus === 'appointed' ? 'Order Close' : 'Delivery';
+// Editable Date Component
+function EditableDate({
+  value,
+  onChange,
+  placeholder = '—',
+}: {
+  value: string | undefined;
+  onChange: (newDate: string) => void;
+  placeholder?: string;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(toInputFormat(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dateStatus = getDateStatus(value);
 
-  const dateColors = {
-    past: { bg: '#fef2f2', color: '#dc2626' },
-    soon: { bg: '#fffbeb', color: '#d97706' },
-    normal: { bg: 'transparent', color: '#6b7280' },
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    setEditValue(toInputFormat(value));
+  }, [value]);
+
+  const handleSave = () => {
+    setIsEditing(false);
+    if (editValue) {
+      onChange(editValue);
+    }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSave();
+    } else if (e.key === 'Escape') {
+      setIsEditing(false);
+      setEditValue(toInputFormat(value));
+    }
+  };
+
+  if (isEditing) {
+    return (
+      <input
+        ref={inputRef}
+        type="date"
+        value={editValue}
+        onChange={(e) => setEditValue(e.target.value)}
+        onBlur={handleSave}
+        onKeyDown={handleKeyDown}
+        className="text-xs px-1 py-0.5 border border-gray-300 rounded w-28 focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500"
+        onClick={(e) => e.stopPropagation()}
+      />
+    );
+  }
+
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        setIsEditing(true);
+      }}
+      className="group relative text-xs px-2 py-1 rounded transition-all hover:ring-1 hover:ring-gray-300"
+      style={{
+        backgroundColor: dateColors[dateStatus].bg,
+        color: dateColors[dateStatus].color,
+      }}
+    >
+      {value ? formatDate(value) : placeholder}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        className="h-3 w-3 absolute -right-0.5 -top-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+        style={{ color: '#6b7280' }}
+        viewBox="0 0 20 20"
+        fill="currentColor"
+      >
+        <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+      </svg>
+    </button>
+  );
+}
+
+// Jobs Table Component
+function JobsTable({
+  jobs,
+  onJobDateChange,
+}: {
+  jobs: Job[];
+  onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
+}) {
   return (
     <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
       {/* Table Header */}
@@ -98,67 +204,55 @@ function JobsTable({ jobs, projectStatus }: { jobs: Job[]; projectStatus: Projec
         <div className="col-span-3">Name</div>
         <div className="col-span-2 text-right">Value</div>
         <div className="col-span-1 text-right">Margin</div>
-        <div className="col-span-2 text-right">Order Close</div>
         <div className="col-span-2 text-right">Delivery</div>
+        <div className="col-span-2 text-right">Close</div>
       </div>
 
       {/* Table Body */}
-      {jobs.map((job) => {
-        const orderDateStatus = getDateStatus(job.orderCloseDate);
-        const deliveryDateStatus = getDateStatus(job.deliveryDate);
-
-        return (
-          <Link
-            key={job.id}
-            href={`/job/${job.id}`}
-            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors items-center"
-          >
-            <div className="col-span-2">
+      {jobs.map((job) => (
+        <div
+          key={job.id}
+          className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors items-center"
+        >
+          <div className="col-span-2">
+            <Link href={`/job/${job.id}`} className="hover:underline">
               <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
                 {job.jobNumber}
               </span>
-            </div>
-            <div className="col-span-3 text-sm text-gray-700 truncate">
+            </Link>
+          </div>
+          <div className="col-span-3">
+            <Link href={`/job/${job.id}`} className="text-sm text-gray-700 truncate hover:underline">
               {job.jobName}
-            </div>
-            <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
-              {formatCurrency(job.value)}
-            </div>
-            <div className="col-span-1 text-right">
-              <span
-                className="text-sm font-medium"
-                style={{
-                  color: job.marginPercent >= 30 ? '#166534' : job.marginPercent >= 25 ? '#92400e' : '#dc2626',
-                }}
-              >
-                {job.marginPercent.toFixed(1)}%
-              </span>
-            </div>
-            <div className="col-span-2 text-right">
-              <span
-                className="text-xs px-2 py-1 rounded"
-                style={{
-                  backgroundColor: dateColors[orderDateStatus].bg,
-                  color: dateColors[orderDateStatus].color,
-                }}
-              >
-                {formatDate(job.orderCloseDate)}
-              </span>
-            </div>
-            <div className="col-span-2 text-right">
-              <span
-                className="text-xs px-2 py-1 rounded"
-                style={{
-                  backgroundColor: dateColors[deliveryDateStatus].bg,
-                  color: dateColors[deliveryDateStatus].color,
-                }}
-              >
-                {formatDate(job.deliveryDate)}
-              </span>
-            </div>
-          </Link>
-        );
-      })}
+            </Link>
+          </div>
+          <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
+            {formatCurrency(job.value)}
+          </div>
+          <div className="col-span-1 text-right">
+            <span
+              className="text-sm font-medium"
+              style={{
+                color: job.marginPercent >= 30 ? '#166534' : job.marginPercent >= 25 ? '#92400e' : '#dc2626',
+              }}
+            >
+              {job.marginPercent.toFixed(1)}%
+            </span>
+          </div>
+          <div className="col-span-2 text-right">
+            <EditableDate
+              value={job.deliveryDate}
+              onChange={(newDate) => onJobDateChange(job.id, 'deliveryDate', newDate)}
+            />
+          </div>
+          <div className="col-span-2 text-right">
+            <EditableDate
+              value={job.orderCloseDate}
+              onChange={(newDate) => onJobDateChange(job.id, 'orderCloseDate', newDate)}
+            />
+          </div>
+        </div>
+      ))}
 
       {jobs.length === 0 && (
         <div className="py-8 text-center text-gray-500 text-sm">
@@ -170,7 +264,13 @@ function JobsTable({ jobs, projectStatus }: { jobs: Job[]; projectStatus: Projec
 }
 
 // Overview Tab Content
-function OverviewTab({ project }: { project: Project }) {
+function OverviewTab({
+  project,
+  onJobDateChange,
+}: {
+  project: Project;
+  onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
+}) {
   return (
     <div className="space-y-6">
       {/* Jobs Section */}
@@ -188,7 +288,7 @@ function OverviewTab({ project }: { project: Project }) {
             + Add Job
           </button>
         </div>
-        <JobsTable jobs={project.jobs} projectStatus={project.status} />
+        <JobsTable jobs={project.jobs} onJobDateChange={onJobDateChange} />
       </div>
     </div>
   );
@@ -329,10 +429,38 @@ function ComingSoonTab({ tabName }: { tabName: string }) {
 
 // Main ProjectHub Component
 export function ProjectHub({ projectId }: { projectId: string }) {
-  const project = useMemo(() => mockProjects.find((p) => p.id === projectId), [projectId]);
+  const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
+
+  // Get project with local date overrides applied
+  const project = useMemo(() => {
+    const baseProject = mockProjects.find((p) => p.id === projectId);
+    if (!baseProject) return null;
+    return {
+      ...baseProject,
+      jobs: baseProject.jobs.map((job) => ({
+        ...job,
+        deliveryDate: jobDates[job.id]?.deliveryDate ?? job.deliveryDate,
+        orderCloseDate: jobDates[job.id]?.orderCloseDate ?? job.orderCloseDate,
+      })),
+    };
+  }, [projectId, jobDates]);
+
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [status, setStatus] = useState<ProjectStatus>(project?.status || 'pipeline');
   const [subsidiary, setSubsidiary] = useState('TFP Limited');
+
+  // Handler for job date changes
+  const handleJobDateChange = (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => {
+    setJobDates((prev) => ({
+      ...prev,
+      [jobId]: {
+        ...prev[jobId],
+        [field]: value,
+      },
+    }));
+    // TODO: Save to database
+    console.log(`Updated job ${jobId} ${field} to ${value}`);
+  };
 
   if (!project) {
     return (
@@ -358,6 +486,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
   }
 
   const statusOption = STATUS_OPTIONS.find((s) => s.value === status);
+  const projectDeliveryDate = getProjectDeliveryDate(project);
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
@@ -421,7 +550,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
 
       {/* Key Details Row */}
       <div className="bg-white rounded-lg border border-gray-200 p-4 mb-6">
-        <div className="grid grid-cols-4 gap-6">
+        <div className="grid grid-cols-5 gap-6">
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Total Project Value</div>
             <div className="text-xl font-bold" style={{ color: '#285742' }}>
@@ -437,6 +566,24 @@ export function ProjectHub({ projectId }: { projectId: string }) {
               }}
             >
               {project.marginPercent.toFixed(1)}%
+            </div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Client Delivery</div>
+            <div className="text-lg font-medium">
+              {projectDeliveryDate ? (
+                <span
+                  className="text-sm px-2 py-1 rounded"
+                  style={{
+                    backgroundColor: dateColors[getDateStatus(projectDeliveryDate)].bg,
+                    color: dateColors[getDateStatus(projectDeliveryDate)].color,
+                  }}
+                >
+                  {formatDate(projectDeliveryDate)}
+                </span>
+              ) : (
+                <span className="text-gray-400">—</span>
+              )}
             </div>
           </div>
           <div>
@@ -482,7 +629,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
 
       {/* Tab Content */}
       <div>
-        {activeTab === 'overview' && <OverviewTab project={project} />}
+        {activeTab === 'overview' && <OverviewTab project={project} onJobDateChange={handleJobDateChange} />}
         {activeTab === 'quotes' && <QuotesTab project={project} />}
         {activeTab === 'purchasing' && <ComingSoonTab tabName="Purchasing" />}
         {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}
