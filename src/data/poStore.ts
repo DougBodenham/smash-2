@@ -14,6 +14,7 @@ import {
   getWeekEndingDate,
 } from '@/types/purchaseOrder';
 import { LineItemRow, HeadingRow, QuoteRow } from '@/types/quote';
+import { getVendorDisplayName } from '@/config/suppliers';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
@@ -123,9 +124,10 @@ export function groupLineItemsForPO(
     const heading = getParentHeading(lineItem);
     const jobNumber = heading?.jobNumber || lineItem.jobNumber || 'UNKNOWN';
     const jobDescription = heading?.title || 'Unknown Job';
-    const vendorName = lineItem.vendor || 'Unknown Vendor';
+    // Get display name for grouping (strips V:XX prefix if present)
+    const vendorName = lineItem.vendor ? getVendorDisplayName(lineItem.vendor) : 'Unknown Vendor';
 
-    // Create unique key for grouping: jobNumber + vendor
+    // Create unique key for grouping: jobNumber + vendor (using display name)
     const key = `${jobNumber}|${vendorName}`;
 
     if (!groupings.has(key)) {

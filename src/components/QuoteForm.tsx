@@ -5,6 +5,7 @@ import { pdf } from '@react-pdf/renderer';
 import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency, SellingCurrency, TFPSubsidiary, OpsAdminPercent } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
 import { PRODUCT_CATEGORIES } from '@/config/categories';
+import { SUPPLIERS, getVendorDisplayName } from '@/config/suppliers';
 import Image from 'next/image';
 import Link from 'next/link';
 import { mockProjects } from '@/data/mockProjects';
@@ -399,6 +400,132 @@ function CategoryCombobox({
                 ))}
               </div>
             ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Searchable supplier combobox component
+function SupplierCombobox({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Filter suppliers based on search (matches anywhere in string)
+  const filteredSuppliers = SUPPLIERS.filter(supplier =>
+    supplier.toLowerCase().includes(search.toLowerCase())
+  );
+
+  // Check if the search term exactly matches any supplier
+  const exactMatch = SUPPLIERS.some(
+    supplier => supplier.toLowerCase() === search.toLowerCase()
+  );
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelect = (supplier: string) => {
+    onChange(supplier);
+    setSearch('');
+    setIsOpen(false);
+  };
+
+  const handleAddNew = () => {
+    if (search.trim()) {
+      onChange(search.trim());
+      setSearch('');
+      setIsOpen(false);
+    }
+  };
+
+  // Get display value (show vendor name without V: prefix when not editing)
+  const displayValue = value ? getVendorDisplayName(value) : '';
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          value={isOpen ? search : displayValue}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            if (!isOpen) setIsOpen(true);
+          }}
+          onFocus={() => {
+            setIsOpen(true);
+            setSearch('');
+          }}
+          className="w-full px-2 py-1.5 pr-7 text-sm rounded border border-gray-300 transition-colors"
+          style={{ minWidth: '120px' }}
+          placeholder="Select vendor"
+        />
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+        </button>
+      </div>
+
+      {isOpen && (
+        <div className="absolute z-50 mt-1 w-80 max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg">
+          {/* Add new vendor option */}
+          {search.trim() && !exactMatch && (
+            <button
+              type="button"
+              onClick={handleAddNew}
+              className="w-full text-left px-3 py-2 text-sm hover:bg-purple-50 transition-colors border-b border-gray-200 flex items-center gap-2"
+              style={{ color: '#7c3aed' }}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+              </svg>
+              Add &quot;{search.trim()}&quot; as new vendor
+            </button>
+          )}
+
+          {/* Filtered suppliers list */}
+          {filteredSuppliers.length === 0 && !search.trim() ? (
+            <div className="px-3 py-2 text-sm text-gray-500">Start typing to search suppliers</div>
+          ) : filteredSuppliers.length === 0 ? (
+            <div className="px-3 py-2 text-sm text-gray-500">No matching suppliers</div>
+          ) : (
+            filteredSuppliers.map((supplier) => {
+              const vendorId = supplier.match(/^V:(\d+)/)?.[1] || '';
+              const vendorName = getVendorDisplayName(supplier);
+              return (
+                <button
+                  key={supplier}
+                  type="button"
+                  onClick={() => handleSelect(supplier)}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-100 transition-colors flex items-center justify-between ${value === supplier ? 'bg-green-50' : ''}`}
+                >
+                  <span className={value === supplier ? 'text-green-700 font-medium' : 'text-gray-700'}>
+                    {vendorName}
+                  </span>
+                  <span className="text-xs text-gray-400 font-mono">V:{vendorId}</span>
+                </button>
+              );
+            })
           )}
         </div>
       )}
@@ -1846,14 +1973,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                     </td>
                     {/* Vendor */}
                     <td className="py-3 px-2 align-middle">
-                      <input
-                        type="text"
+                      <SupplierCombobox
                         value={item.vendor}
-                        onChange={(e) => updateRow(item.id, 'vendor', e.target.value)}
-                        className="w-full px-2 py-1.5 text-sm rounded border border-gray-300 transition-colors"
-                        onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }}
-                        onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }}
-                        placeholder="Vendor"
+                        onChange={(value) => updateRow(item.id, 'vendor', value)}
                       />
                     </td>
                     {/* Category */}
