@@ -17,6 +17,7 @@ import { getBudgetsByProjectId } from '@/data/mockBudgets';
 import type { Budget } from '@/types/budget';
 import { ProgrammeView } from './ProgrammeView';
 import { MoodboardView } from './MoodboardView';
+import { TasksView, getIncompleteTaskCount } from './TasksView';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -80,12 +81,13 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] =
 const SUBSIDIARY_OPTIONS = ['TFP Limited', 'TFP BV', 'TFP LLC', 'TFP India'];
 
 // Tab type
-type TabId = 'overview' | 'budgets' | 'programme' | 'moodboard' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
+type TabId = 'overview' | 'budgets' | 'programme' | 'moodboard' | 'tasks' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
 
 interface Tab {
   id: TabId;
   label: string;
   disabled?: boolean;
+  showCount?: boolean; // For tasks tab
 }
 
 const TABS: Tab[] = [
@@ -93,6 +95,7 @@ const TABS: Tab[] = [
   { id: 'budgets', label: 'Budgets' },
   { id: 'programme', label: 'Programme' },
   { id: 'moodboard', label: 'Moodboard' },
+  { id: 'tasks', label: 'Tasks', showCount: true },
   { id: 'quotes', label: 'Quotes' },
   { id: 'purchasing', label: 'Purchasing' },
   { id: 'delivery', label: 'Delivery', disabled: true },
@@ -1038,26 +1041,32 @@ export function ProjectHub({ projectId }: { projectId: string }) {
       {/* Tabs */}
       <div className="border-b border-gray-200 mb-6">
         <nav className="flex gap-6">
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => !tab.disabled && setActiveTab(tab.id)}
-              disabled={tab.disabled}
-              className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-                tab.disabled
-                  ? 'text-gray-400 border-transparent cursor-not-allowed'
-                  : activeTab === tab.id
-                  ? 'border-green-600'
-                  : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'
-              }`}
-              style={activeTab === tab.id && !tab.disabled ? { color: '#285742', borderColor: '#285742' } : undefined}
-            >
-              {tab.label}
-              {tab.disabled && (
-                <span className="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-400">Soon</span>
-              )}
-            </button>
-          ))}
+          {TABS.map((tab) => {
+            const taskCount = tab.showCount ? getIncompleteTaskCount(project.id) : 0;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => !tab.disabled && setActiveTab(tab.id)}
+                disabled={tab.disabled}
+                className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+                  tab.disabled
+                    ? 'text-gray-400 border-transparent cursor-not-allowed'
+                    : activeTab === tab.id
+                    ? 'border-green-600'
+                    : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'
+                }`}
+                style={activeTab === tab.id && !tab.disabled ? { color: '#285742', borderColor: '#285742' } : undefined}
+              >
+                {tab.label}
+                {tab.showCount && taskCount > 0 && (
+                  <span className="ml-1.5 text-xs px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600">{taskCount}</span>
+                )}
+                {tab.disabled && (
+                  <span className="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-400">Soon</span>
+                )}
+              </button>
+            );
+          })}
         </nav>
       </div>
 
@@ -1073,6 +1082,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
         {activeTab === 'budgets' && <BudgetsTab project={project} />}
         {activeTab === 'programme' && <ProgrammeView project={project} />}
         {activeTab === 'moodboard' && <MoodboardView project={project} />}
+        {activeTab === 'tasks' && <TasksView project={project} />}
         {activeTab === 'quotes' && <QuotesTab project={project} hasMasterSchedule={hasMasterSchedule} />}
         {activeTab === 'purchasing' && <PurchasingTab project={project} />}
         {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}
