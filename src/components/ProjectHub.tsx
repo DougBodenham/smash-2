@@ -4,6 +4,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import { mockProjects } from '@/data/mockProjects';
+import { NewJobModal } from './NewJobModal';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -267,9 +268,11 @@ function JobsTable({
 function OverviewTab({
   project,
   onJobDateChange,
+  onAddJob,
 }: {
   project: Project;
   onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
+  onAddJob: () => void;
 }) {
   return (
     <div className="space-y-6">
@@ -280,6 +283,7 @@ function OverviewTab({
             Jobs
           </h3>
           <button
+            onClick={onAddJob}
             className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
             style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
             onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)')}
@@ -295,7 +299,7 @@ function OverviewTab({
 }
 
 // Quotes Tab Content
-function QuotesTab({ project }: { project: Project }) {
+function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMasterSchedule: boolean }) {
   const quotes = useMemo(() => generateMockQuotes(project), [project]);
   const masterQuote = quotes[0];
 
@@ -304,6 +308,35 @@ function QuotesTab({ project }: { project: Project }) {
     issued: { bg: '#dbeafe', color: '#1d4ed8' },
     accepted: { bg: '#dcfce7', color: '#166534' },
   };
+
+  // If no master schedule exists, show prompt
+  if (!hasMasterSchedule) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Master Schedule Yet</h3>
+        <p className="text-sm text-gray-500 mb-6 max-w-md mx-auto">
+          Create a master schedule to start building your quote. This will combine all jobs in this project into a single proposal.
+        </p>
+        <Link
+          href={`/quote/${project.id}`}
+          className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
+          style={{ backgroundColor: '#285742', color: '#ffffff' }}
+          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
+          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+          </svg>
+          Create Master Schedule
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -430,20 +463,42 @@ function ComingSoonTab({ tabName }: { tabName: string }) {
 // Main ProjectHub Component
 export function ProjectHub({ projectId }: { projectId: string }) {
   const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
+  const [showNewJobModal, setShowNewJobModal] = useState(false);
+  const [localJobs, setLocalJobs] = useState<Job[]>([]);
+
+  // Mock state for master schedule (in real app, would check database)
+  // For demo: projects starting with "proj-" have master schedules, newly created ones don't
+  const [hasMasterSchedule] = useState(projectId.startsWith('proj-'));
 
   // Get project with local date overrides applied
   const project = useMemo(() => {
     const baseProject = mockProjects.find((p) => p.id === projectId);
-    if (!baseProject) return null;
+    if (!baseProject) {
+      // Return a skeleton project for newly created projects
+      if (projectId.startsWith('proj-')) {
+        return null;
+      }
+      // This is a new project - return basic structure
+      return {
+        id: projectId,
+        clientName: 'New Client',
+        projectName: 'New Project',
+        status: 'pipeline' as ProjectStatus,
+        totalValue: 0,
+        marginPercent: 30,
+        createdAt: new Date().toISOString(),
+        jobs: localJobs,
+      };
+    }
     return {
       ...baseProject,
-      jobs: baseProject.jobs.map((job) => ({
+      jobs: [...baseProject.jobs, ...localJobs].map((job) => ({
         ...job,
         deliveryDate: jobDates[job.id]?.deliveryDate ?? job.deliveryDate,
         orderCloseDate: jobDates[job.id]?.orderCloseDate ?? job.orderCloseDate,
       })),
     };
-  }, [projectId, jobDates]);
+  }, [projectId, jobDates, localJobs]);
 
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [status, setStatus] = useState<ProjectStatus>(project?.status || 'pipeline');
@@ -460,6 +515,13 @@ export function ProjectHub({ projectId }: { projectId: string }) {
     }));
     // TODO: Save to database
     console.log(`Updated job ${jobId} ${field} to ${value}`);
+  };
+
+  // Handler for adding new job
+  const handleJobCreated = (job: Job) => {
+    setLocalJobs((prev) => [...prev, job]);
+    // TODO: Save to database
+    console.log('Job created:', job);
   };
 
   if (!project) {
@@ -629,8 +691,14 @@ export function ProjectHub({ projectId }: { projectId: string }) {
 
       {/* Tab Content */}
       <div>
-        {activeTab === 'overview' && <OverviewTab project={project} onJobDateChange={handleJobDateChange} />}
-        {activeTab === 'quotes' && <QuotesTab project={project} />}
+        {activeTab === 'overview' && (
+          <OverviewTab
+            project={project}
+            onJobDateChange={handleJobDateChange}
+            onAddJob={() => setShowNewJobModal(true)}
+          />
+        )}
+        {activeTab === 'quotes' && <QuotesTab project={project} hasMasterSchedule={hasMasterSchedule} />}
         {activeTab === 'purchasing' && <ComingSoonTab tabName="Purchasing" />}
         {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}
         {activeTab === 'invoicing' && <ComingSoonTab tabName="Invoicing" />}
@@ -638,6 +706,15 @@ export function ProjectHub({ projectId }: { projectId: string }) {
 
       {/* Footer spacing */}
       <div className="h-8"></div>
+
+      {/* New Job Modal */}
+      <NewJobModal
+        isOpen={showNewJobModal}
+        onClose={() => setShowNewJobModal(false)}
+        projectId={projectId}
+        existingJobs={project.jobs}
+        onJobCreated={handleJobCreated}
+      />
     </div>
   );
 }

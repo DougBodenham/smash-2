@@ -12,6 +12,7 @@ import {
   getProjectsByFY,
 } from '@/data/mockProjects';
 import { FinancialYear } from '@/types/project';
+import { CreateProjectModal } from './CreateProjectModal';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -468,6 +469,7 @@ function StatusSection({
 export function Dashboard() {
   const [selectedFY, setSelectedFY] = useState<FinancialYear>(getCurrentFY());
   const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
+  const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
 
   // Calculate summary for selected FY
   const summary = useMemo(() => calculateDashboardSummary(selectedFY), [selectedFY]);
@@ -539,18 +541,35 @@ export function Dashboard() {
             </select>
           </div>
 
-          {/* New Quote Button */}
+          {/* Quick Order Button (subtle) */}
           <Link
-            href="/quote/new"
+            href="/order/quick"
+            className="px-3 py-2 text-sm font-medium rounded-lg transition-colors border"
+            style={{ color: '#285742', borderColor: '#28574240', backgroundColor: 'transparent' }}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.08)')}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+          >
+            + Quick Order
+          </Link>
+
+          {/* New Project Button (primary) */}
+          <button
+            onClick={() => setShowCreateProjectModal(true)}
             className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
             style={{ backgroundColor: '#285742', color: '#ffffff' }}
             onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
             onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
           >
-            + New Quote
-          </Link>
+            + New Project
+          </button>
         </div>
       </div>
+
+      {/* Create Project Modal */}
+      <CreateProjectModal
+        isOpen={showCreateProjectModal}
+        onClose={() => setShowCreateProjectModal(false)}
+      />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
