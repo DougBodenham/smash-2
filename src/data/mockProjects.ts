@@ -1,24 +1,5 @@
 import { Project, Job, FinancialYear } from '@/types/project';
 
-// Helper to generate IDs
-const generateId = () => Math.random().toString(36).substring(2, 9);
-
-// Current date for reference
-const today = new Date();
-
-// Date helpers
-const addDays = (date: Date, days: number): string => {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result.toISOString().split('T')[0];
-};
-
-const subtractDays = (date: Date, days: number): string => {
-  const result = new Date(date);
-  result.setDate(result.getDate() - days);
-  return result.toISOString().split('T')[0];
-};
-
 // Financial years (Jul-Jun)
 export const financialYears: FinancialYear[] = [
   { label: 'FY 2025/26', startDate: '2025-07-01', endDate: '2026-06-30' },
@@ -26,10 +7,11 @@ export const financialYears: FinancialYear[] = [
   { label: 'FY 2023/24', startDate: '2023-07-01', endDate: '2024-06-30' },
 ];
 
-// Get current FY based on today's date
+// Get current FY based on today's date (computed fresh each call to avoid hydration issues)
 export const getCurrentFY = (): FinancialYear => {
-  const month = today.getMonth(); // 0-11
-  const year = today.getFullYear();
+  const now = new Date();
+  const month = now.getMonth(); // 0-11
+  const year = now.getFullYear();
 
   // FY runs Jul-Jun, so if we're in Jan-Jun, FY started previous year
   if (month < 6) {
@@ -70,101 +52,67 @@ export const isProjectInFY = (project: Project, fy: FinancialYear): boolean => {
   return isDateInFY(deliveryDate, fy);
 };
 
-// Mock Jobs
-const createJob = (
-  jobNumber: string,
-  jobName: string,
-  value: number,
-  marginPercent: number,
-  projectId: string,
-  orderCloseDate?: string,
-  deliveryDate?: string
-): Job => ({
-  id: generateId(),
-  jobNumber,
-  jobName,
-  value,
-  marginPercent,
-  projectId,
-  orderCloseDate,
-  deliveryDate,
-});
-
-// Create standalone job (Quick Order - no parent project)
-const createStandaloneJob = (
-  jobNumber: string,
-  jobName: string,
-  value: number,
-  marginPercent: number,
-  clientName: string,
-  subsidiary: string,
-  currency: string,
-  orderCloseDate?: string,
-  deliveryDate?: string
-): Job => ({
-  id: generateId(),
-  jobNumber,
-  jobName,
-  value,
-  marginPercent,
-  projectId: 'standalone',
-  isStandalone: true,
-  clientName,
-  subsidiary,
-  currency,
-  orderCloseDate,
-  deliveryDate,
-});
-
-// Standalone Jobs (Quick Orders)
+// Standalone Jobs (Quick Orders) - hardcoded IDs and dates for hydration stability
 export const standaloneJobs: Job[] = [
-  createStandaloneJob(
-    'QO-001',
-    'Single Chair Replacement',
-    850,
-    35,
-    'Goldman Sachs',
-    'TFP Limited',
-    'GBP',
-    addDays(today, 7),
-    addDays(today, 21)
-  ),
-  createStandaloneJob(
-    'QO-002',
-    'Desk Accessories Order',
-    2400,
-    42,
-    'Deloitte',
-    'TFP Limited',
-    'GBP',
-    addDays(today, 3),
-    addDays(today, 14)
-  ),
-  createStandaloneJob(
-    'QO-003',
-    'Emergency Monitor Arms',
-    1200,
-    38,
-    'HSBC',
-    'TFP Limited',
-    'GBP',
-    subtractDays(today, 2),
-    addDays(today, 5)
-  ),
-  createStandaloneJob(
-    'QO-004',
-    'Meeting Room Chairs x6',
-    4800,
-    32,
-    'Barclays',
-    'TFP BV',
-    'EUR',
-    addDays(today, 10),
-    addDays(today, 30)
-  ),
+  {
+    id: 'qo-job-001',
+    jobNumber: 'QO-001',
+    jobName: 'Single Chair Replacement',
+    value: 850,
+    marginPercent: 35,
+    projectId: 'standalone',
+    isStandalone: true,
+    clientName: 'Goldman Sachs',
+    subsidiary: 'TFP Limited',
+    currency: 'GBP',
+    orderCloseDate: '2025-08-15',
+    deliveryDate: '2025-08-29',
+  },
+  {
+    id: 'qo-job-002',
+    jobNumber: 'QO-002',
+    jobName: 'Desk Accessories Order',
+    value: 2400,
+    marginPercent: 42,
+    projectId: 'standalone',
+    isStandalone: true,
+    clientName: 'Deloitte',
+    subsidiary: 'TFP Limited',
+    currency: 'GBP',
+    orderCloseDate: '2025-08-11',
+    deliveryDate: '2025-08-22',
+  },
+  {
+    id: 'qo-job-003',
+    jobNumber: 'QO-003',
+    jobName: 'Emergency Monitor Arms',
+    value: 1200,
+    marginPercent: 38,
+    projectId: 'standalone',
+    isStandalone: true,
+    clientName: 'HSBC',
+    subsidiary: 'TFP Limited',
+    currency: 'GBP',
+    orderCloseDate: '2025-08-06',
+    deliveryDate: '2025-08-13',
+  },
+  {
+    id: 'qo-job-004',
+    jobNumber: 'QO-004',
+    jobName: 'Meeting Room Chairs x6',
+    value: 4800,
+    marginPercent: 32,
+    projectId: 'standalone',
+    isStandalone: true,
+    clientName: 'Barclays',
+    subsidiary: 'TFP BV',
+    currency: 'EUR',
+    orderCloseDate: '2025-08-18',
+    deliveryDate: '2025-09-07',
+  },
 ];
 
-// Mock Projects with Jobs - spanning multiple financial years
+// Mock Projects with Jobs - hardcoded IDs and dates for hydration stability
 export const mockProjects: Project[] = [
   // ==========================================
   // FY 2025/26 Projects (Jul 2025 - Jun 2026)
@@ -178,11 +126,11 @@ export const mockProjects: Project[] = [
     status: 'pipeline',
     totalValue: 485000,
     marginPercent: 32.5,
-    createdAt: subtractDays(today, 45),
+    createdAt: '2025-06-23',
     jobs: [
-      createJob('1001-GS1', 'Executive Floor Furniture', 185000, 35, 'proj-001', addDays(today, 14), '2025-09-15'),
-      createJob('1001-GS2', 'Meeting Rooms L4-L6', 165000, 31, 'proj-001', addDays(today, 21), '2025-10-01'),
-      createJob('1001-GS3', 'Reception & Waiting Areas', 135000, 32, 'proj-001', addDays(today, 30), '2025-10-15'),
+      { id: 'job-001-1', jobNumber: '1001-GS1', jobName: 'Executive Floor Furniture', value: 185000, marginPercent: 35, projectId: 'proj-001', orderCloseDate: '2025-08-22', deliveryDate: '2025-09-15' },
+      { id: 'job-001-2', jobNumber: '1001-GS2', jobName: 'Meeting Rooms L4-L6', value: 165000, marginPercent: 31, projectId: 'proj-001', orderCloseDate: '2025-08-29', deliveryDate: '2025-10-01' },
+      { id: 'job-001-3', jobNumber: '1001-GS3', jobName: 'Reception & Waiting Areas', value: 135000, marginPercent: 32, projectId: 'proj-001', orderCloseDate: '2025-09-07', deliveryDate: '2025-10-15' },
     ],
   },
   {
@@ -192,10 +140,10 @@ export const mockProjects: Project[] = [
     status: 'pipeline',
     totalValue: 320000,
     marginPercent: 28.0,
-    createdAt: subtractDays(today, 30),
+    createdAt: '2025-07-08',
     jobs: [
-      createJob('1002-DEL', 'Open Plan Workstations', 220000, 26, 'proj-002', addDays(today, 5), '2025-11-20'),
-      createJob('1002-DE2', 'Breakout Furniture', 100000, 32, 'proj-002', addDays(today, 5), '2025-12-01'),
+      { id: 'job-002-1', jobNumber: '1002-DEL', jobName: 'Open Plan Workstations', value: 220000, marginPercent: 26, projectId: 'proj-002', orderCloseDate: '2025-08-13', deliveryDate: '2025-11-20' },
+      { id: 'job-002-2', jobNumber: '1002-DE2', jobName: 'Breakout Furniture', value: 100000, marginPercent: 32, projectId: 'proj-002', orderCloseDate: '2025-08-13', deliveryDate: '2025-12-01' },
     ],
   },
 
@@ -207,9 +155,9 @@ export const mockProjects: Project[] = [
     status: 'appointed',
     totalValue: 245000,
     marginPercent: 30.0,
-    createdAt: subtractDays(today, 60),
+    createdAt: '2025-06-08',
     jobs: [
-      createJob('1004-GS4', 'Full Furniture Package', 245000, 30, 'proj-004', addDays(today, 45), '2026-01-15'),
+      { id: 'job-004-1', jobNumber: '1004-GS4', jobName: 'Full Furniture Package', value: 245000, marginPercent: 30, projectId: 'proj-004', orderCloseDate: '2025-09-22', deliveryDate: '2026-01-15' },
     ],
   },
   {
@@ -219,10 +167,10 @@ export const mockProjects: Project[] = [
     status: 'appointed',
     totalValue: 178000,
     marginPercent: 27.5,
-    createdAt: subtractDays(today, 40),
+    createdAt: '2025-06-28',
     jobs: [
-      createJob('1005-BAR', 'Agile Working Zone', 98000, 28, 'proj-005', addDays(today, 3), '2025-08-15'),
-      createJob('1005-BA2', 'Quiet Focus Pods', 80000, 27, 'proj-005', addDays(today, 60), '2025-09-30'),
+      { id: 'job-005-1', jobNumber: '1005-BAR', jobName: 'Agile Working Zone', value: 98000, marginPercent: 28, projectId: 'proj-005', orderCloseDate: '2025-08-11', deliveryDate: '2025-08-15' },
+      { id: 'job-005-2', jobNumber: '1005-BA2', jobName: 'Quiet Focus Pods', value: 80000, marginPercent: 27, projectId: 'proj-005', orderCloseDate: '2025-10-07', deliveryDate: '2025-09-30' },
     ],
   },
 
@@ -234,10 +182,10 @@ export const mockProjects: Project[] = [
     status: 'won',
     totalValue: 156000,
     marginPercent: 31.0,
-    createdAt: subtractDays(today, 90),
+    createdAt: '2025-05-09',
     jobs: [
-      createJob('1006-DE3', 'Conference Suite', 85000, 33, 'proj-006', undefined, '2025-08-28'),
-      createJob('1006-DE4', 'Staff Lounge', 71000, 29, 'proj-006', undefined, '2025-09-05'),
+      { id: 'job-006-1', jobNumber: '1006-DE3', jobName: 'Conference Suite', value: 85000, marginPercent: 33, projectId: 'proj-006', deliveryDate: '2025-08-28' },
+      { id: 'job-006-2', jobNumber: '1006-DE4', jobName: 'Staff Lounge', value: 71000, marginPercent: 29, projectId: 'proj-006', deliveryDate: '2025-09-05' },
     ],
   },
   {
@@ -247,10 +195,10 @@ export const mockProjects: Project[] = [
     status: 'won',
     totalValue: 412000,
     marginPercent: 26.5,
-    createdAt: subtractDays(today, 75),
+    createdAt: '2025-05-24',
     jobs: [
-      createJob('1007-PWC', 'Floors 8-10 Furniture', 290000, 25, 'proj-007', undefined, '2026-02-14'),
-      createJob('1007-PW2', 'Executive Board Room', 122000, 30, 'proj-007', undefined, '2026-03-01'),
+      { id: 'job-007-1', jobNumber: '1007-PWC', jobName: 'Floors 8-10 Furniture', value: 290000, marginPercent: 25, projectId: 'proj-007', deliveryDate: '2026-02-14' },
+      { id: 'job-007-2', jobNumber: '1007-PW2', jobName: 'Executive Board Room', value: 122000, marginPercent: 30, projectId: 'proj-007', deliveryDate: '2026-03-01' },
     ],
   },
 
@@ -264,8 +212,8 @@ export const mockProjects: Project[] = [
     marginPercent: 29.0,
     createdAt: '2025-01-15',
     jobs: [
-      createJob('1010-MS1', 'Trading Desks Phase 1', 320000, 28, 'proj-010', undefined, '2025-07-15'),
-      createJob('1010-MS2', 'Support Areas', 200000, 31, 'proj-010', undefined, '2025-08-01'),
+      { id: 'job-010-1', jobNumber: '1010-MS1', jobName: 'Trading Desks Phase 1', value: 320000, marginPercent: 28, projectId: 'proj-010', deliveryDate: '2025-07-15' },
+      { id: 'job-010-2', jobNumber: '1010-MS2', jobName: 'Support Areas', value: 200000, marginPercent: 31, projectId: 'proj-010', deliveryDate: '2025-08-01' },
     ],
   },
 
@@ -283,7 +231,7 @@ export const mockProjects: Project[] = [
     marginPercent: 29.5,
     createdAt: '2024-10-15',
     jobs: [
-      createJob('1003-HSB', 'Director Offices', 92000, 29.5, 'proj-003', '2024-12-01', '2025-02-15'),
+      { id: 'job-003-1', jobNumber: '1003-HSB', jobName: 'Director Offices', value: 92000, marginPercent: 29.5, projectId: 'proj-003', orderCloseDate: '2024-12-01', deliveryDate: '2025-02-15' },
     ],
   },
 
@@ -297,8 +245,8 @@ export const mockProjects: Project[] = [
     marginPercent: 28.5,
     createdAt: '2024-08-01',
     jobs: [
-      createJob('1011-CS1', 'Executive Suites', 175000, 30, 'proj-011', undefined, '2025-01-20'),
-      createJob('1011-CS2', 'Client Meeting Rooms', 100000, 26, 'proj-011', undefined, '2025-03-15'),
+      { id: 'job-011-1', jobNumber: '1011-CS1', jobName: 'Executive Suites', value: 175000, marginPercent: 30, projectId: 'proj-011', deliveryDate: '2025-01-20' },
+      { id: 'job-011-2', jobNumber: '1011-CS2', jobName: 'Client Meeting Rooms', value: 100000, marginPercent: 26, projectId: 'proj-011', deliveryDate: '2025-03-15' },
     ],
   },
 
@@ -312,8 +260,8 @@ export const mockProjects: Project[] = [
     marginPercent: 28.5,
     createdAt: '2024-03-01',
     jobs: [
-      createJob('1008-HS2', 'Call Centre Furniture', 178000, 27, 'proj-008', undefined, '2024-11-15'),
-      createJob('1008-HS3', 'Management Offices', 120000, 31, 'proj-008', undefined, '2024-12-01'),
+      { id: 'job-008-1', jobNumber: '1008-HS2', jobName: 'Call Centre Furniture', value: 178000, marginPercent: 27, projectId: 'proj-008', deliveryDate: '2024-11-15' },
+      { id: 'job-008-2', jobNumber: '1008-HS3', jobName: 'Management Offices', value: 120000, marginPercent: 31, projectId: 'proj-008', deliveryDate: '2024-12-01' },
     ],
   },
   {
@@ -325,7 +273,7 @@ export const mockProjects: Project[] = [
     marginPercent: 24.0,
     createdAt: '2024-06-01',
     jobs: [
-      createJob('1009-BA3', 'Control Room Setup', 87000, 24, 'proj-009', undefined, '2025-02-28'),
+      { id: 'job-009-1', jobNumber: '1009-BA3', jobName: 'Control Room Setup', value: 87000, marginPercent: 24, projectId: 'proj-009', deliveryDate: '2025-02-28' },
     ],
   },
   {
@@ -337,8 +285,8 @@ export const mockProjects: Project[] = [
     marginPercent: 27.0,
     createdAt: '2024-05-15',
     jobs: [
-      createJob('1012-DB1', 'Open Plan Area', 129000, 26, 'proj-012', undefined, '2024-10-30'),
-      createJob('1012-DB2', 'Private Offices', 60000, 29, 'proj-012', undefined, '2024-11-15'),
+      { id: 'job-012-1', jobNumber: '1012-DB1', jobName: 'Open Plan Area', value: 129000, marginPercent: 26, projectId: 'proj-012', deliveryDate: '2024-10-30' },
+      { id: 'job-012-2', jobNumber: '1012-DB2', jobName: 'Private Offices', value: 60000, marginPercent: 29, projectId: 'proj-012', deliveryDate: '2024-11-15' },
     ],
   },
 
@@ -354,7 +302,7 @@ export const mockProjects: Project[] = [
     marginPercent: 25.5,
     createdAt: '2023-09-01',
     jobs: [
-      createJob('1013-UBS', 'Trading Support Area', 156000, 25.5, 'proj-013', undefined, '2024-02-28'),
+      { id: 'job-013-1', jobNumber: '1013-UBS', jobName: 'Trading Support Area', value: 156000, marginPercent: 25.5, projectId: 'proj-013', deliveryDate: '2024-02-28' },
     ],
   },
 ];
