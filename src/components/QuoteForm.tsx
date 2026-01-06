@@ -7,6 +7,17 @@ import { QuotePDF } from './pdf/QuotePDF';
 import { PRODUCT_CATEGORIES } from '@/config/categories';
 import Image from 'next/image';
 import Link from 'next/link';
+import { mockProjects } from '@/data/mockProjects';
+import {
+  getScheduleRows,
+  saveScheduleRows,
+  initializeScheduleFromJobs,
+  syncHeadingToJob,
+} from '@/data/scheduleStore';
+
+interface QuoteFormProps {
+  projectId?: string; // If provided, syncs with project jobs
+}
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
@@ -657,13 +668,16 @@ function InsertMenu({
   );
 }
 
-export function QuoteForm() {
+export function QuoteForm({ projectId }: QuoteFormProps) {
+  // Find project if projectId is provided
+  const project = projectId ? mockProjects.find((p) => p.id === projectId) : null;
+
   const [quoteData, setQuoteData] = useState<QuoteData>({
     referenceNumber: '',
     subsidiary: 'TFP Limited',
     sellingCurrency: 'GBP',
-    clientName: '',
-    projectName: '',
+    clientName: project?.clientName || '',
+    projectName: project?.projectName || '',
     quoteDate: new Date().toISOString().split('T')[0],
     invoiceAddress: emptyAddress(),
     deliveryAddress: emptyAddress(),
@@ -677,13 +691,45 @@ export function QuoteForm() {
   const [insertMenuOpenFor, setInsertMenuOpenFor] = useState<string | null>(null);
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [isInitialized, setIsInitialized] = useState(false);
 
+  // Initialize from schedule store or project jobs
   useEffect(() => {
-    setQuoteData((prev) => ({
-      ...prev,
-      referenceNumber: generateReferenceNumber(),
-    }));
-  }, []);
+    if (projectId && !isInitialized) {
+      // Try to load existing schedule, or initialize from jobs
+      let rows = getScheduleRows(projectId);
+      if (rows.length === 0) {
+        rows = initializeScheduleFromJobs(projectId);
+      }
+
+      // If still no rows after initialization, add an empty line item
+      if (rows.length === 0) {
+        rows = [emptyLineItem()];
+      }
+
+      setQuoteData((prev) => ({
+        ...prev,
+        clientName: project?.clientName || prev.clientName,
+        projectName: project?.projectName || prev.projectName,
+        rows,
+        referenceNumber: generateReferenceNumber(),
+      }));
+      setIsInitialized(true);
+    } else if (!projectId && !isInitialized) {
+      setQuoteData((prev) => ({
+        ...prev,
+        referenceNumber: generateReferenceNumber(),
+      }));
+      setIsInitialized(true);
+    }
+  }, [projectId, project, isInitialized]);
+
+  // Save schedule to store when rows change (debounced)
+  useEffect(() => {
+    if (projectId && isInitialized) {
+      saveScheduleRows(projectId, quoteData.rows);
+    }
+  }, [projectId, quoteData.rows, isInitialized]);
 
   // Copy invoice address to delivery when checkbox is toggled
   useEffect(() => {
@@ -740,6 +786,8 @@ export function QuoteForm() {
 
   const updateRow = (id: string, field: string, value: string | number | boolean) => {
     setQuoteData((prev) => {
+      let updatedHeading: HeadingRow | null = null;
+
       let updatedRows = prev.rows.map((row) => {
         if (row.id !== id) return row;
 
@@ -763,7 +811,8 @@ export function QuoteForm() {
 
           return updatedItem;
         } else if (row.type === 'heading') {
-          return { ...row, [field]: value } as HeadingRow;
+          updatedHeading = { ...row, [field]: value } as HeadingRow;
+          return updatedHeading;
         } else {
           return { ...row, [field]: value } as SubheadingRow;
         }
@@ -773,6 +822,11 @@ export function QuoteForm() {
       const changedRow = prev.rows.find(r => r.id === id);
       if (changedRow?.type === 'heading' && field === 'jobNumber') {
         updatedRows = propagateJobNumbers(updatedRows);
+      }
+
+      // Sync heading changes to job (outside of state update)
+      if (updatedHeading && projectId && (field === 'jobNumber' || field === 'title')) {
+        setTimeout(() => syncHeadingToJob(projectId, updatedHeading!), 0);
       }
 
       return { ...prev, rows: updatedRows };
@@ -832,10 +886,15 @@ export function QuoteForm() {
   };
 
   const addHeading = () => {
+    const newHeading = emptyHeading();
     setQuoteData((prev) => ({
       ...prev,
-      rows: [...prev.rows, emptyHeading()],
+      rows: [...prev.rows, newHeading],
     }));
+    // When in a project context, sync heading to create/update job
+    if (projectId) {
+      syncHeadingToJob(projectId, newHeading);
+    }
   };
 
   const addSubheading = () => {
@@ -863,6 +922,10 @@ export function QuoteForm() {
     });
     setFocusRowId(newHeading.id);
     setInsertMenuOpenFor(null);
+    // When in a project context, sync heading to create/update job
+    if (projectId) {
+      syncHeadingToJob(projectId, newHeading);
+    }
   };
 
   // Insert a subheading below a specific index

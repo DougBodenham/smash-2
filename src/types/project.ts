@@ -6,8 +6,8 @@ export interface Job {
   id: string;
   jobNumber: string;      // e.g., "1010-DAB"
   jobName: string;
-  value: number;          // Total value in GBP
-  marginPercent: number;  // Margin percentage
+  value: number;          // Total value in GBP (auto-calculated from schedule when available)
+  marginPercent: number;  // Margin percentage (auto-calculated from schedule when available)
   orderCloseDate?: string; // ISO date string - for Pipeline/Appointed
   deliveryDate?: string;   // ISO date string - for Won/Delivered
   projectId: string;
@@ -16,6 +16,9 @@ export interface Job {
   clientName?: string;    // Required for standalone jobs
   subsidiary?: string;    // Required for standalone jobs
   currency?: string;      // Required for standalone jobs
+  // Schedule synchronization fields
+  scheduleHeadingId?: string; // ID of heading in master schedule
+  scheduleLineItemCount?: number; // Number of line items under this job's heading
 }
 
 export interface Project {

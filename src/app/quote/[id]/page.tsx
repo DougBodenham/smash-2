@@ -9,7 +9,7 @@ export default async function QuotePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen py-8" style={{ backgroundColor: '#f8f8f6' }}>
-      <QuoteForm />
+      <QuoteForm projectId={id} />
     </div>
   );
 }

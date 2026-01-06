@@ -5,6 +5,12 @@ import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import { mockProjects } from '@/data/mockProjects';
 import { NewJobModal } from './NewJobModal';
+import {
+  getJobLineItemCounts,
+  getScheduleHeadings,
+  hasMasterSchedule as checkHasMasterSchedule,
+  calculateJobValueFromSchedule,
+} from '@/data/scheduleStore';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -192,68 +198,115 @@ function EditableDate({
 // Jobs Table Component
 function JobsTable({
   jobs,
+  projectId,
   onJobDateChange,
 }: {
   jobs: Job[];
+  projectId: string;
   onJobDateChange: (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => void;
 }) {
+  // Get schedule line item counts for each job
+  const lineItemCounts = useMemo(() => getJobLineItemCounts(projectId), [projectId]);
+  const headings = useMemo(() => getScheduleHeadings(projectId), [projectId]);
+
+  // Check if job has a heading in the schedule
+  const hasHeading = (job: Job) => {
+    return headings.some(h => h.jobId === job.id || h.jobNumber === job.jobNumber);
+  };
+
   return (
     <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
       {/* Table Header */}
-      <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+      <div className="grid grid-cols-14 gap-3 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
         <div className="col-span-2">Job #</div>
-        <div className="col-span-3">Name</div>
+        <div className="col-span-2">Name</div>
         <div className="col-span-2 text-right">Value</div>
         <div className="col-span-1 text-right">Margin</div>
+        <div className="col-span-2 text-center">Schedule</div>
         <div className="col-span-2 text-right">Delivery</div>
         <div className="col-span-2 text-right">Close</div>
+        <div className="col-span-1"></div>
       </div>
 
       {/* Table Body */}
-      {jobs.map((job) => (
-        <div
-          key={job.id}
-          className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors items-center"
-        >
-          <div className="col-span-2">
-            <Link href={`/job/${job.id}`} className="hover:underline">
-              <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
-                {job.jobNumber}
+      {jobs.map((job) => {
+        const itemCount = lineItemCounts[job.jobNumber] || 0;
+        const jobHasHeading = hasHeading(job);
+        // Calculate value from schedule if there are line items
+        const scheduleValue = itemCount > 0 ? calculateJobValueFromSchedule(projectId, job.jobNumber) : null;
+        const displayValue = scheduleValue?.value || job.value;
+        const displayMargin = scheduleValue?.marginPercent || job.marginPercent;
+
+        return (
+          <div
+            key={job.id}
+            className="grid grid-cols-14 gap-3 px-4 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors items-center"
+          >
+            <div className="col-span-2">
+              <Link href={`/job/${job.id}`} className="hover:underline">
+                <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
+                  {job.jobNumber}
+                </span>
+              </Link>
+            </div>
+            <div className="col-span-2">
+              <Link href={`/job/${job.id}`} className="text-sm text-gray-700 truncate hover:underline block">
+                {job.jobName}
+              </Link>
+            </div>
+            <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
+              {formatCurrency(displayValue)}
+              {scheduleValue && (
+                <span className="text-xs text-gray-400 ml-1" title="Calculated from schedule">*</span>
+              )}
+            </div>
+            <div className="col-span-1 text-right">
+              <span
+                className="text-sm font-medium"
+                style={{
+                  color: displayMargin >= 30 ? '#166534' : displayMargin >= 25 ? '#92400e' : '#dc2626',
+                }}
+              >
+                {displayMargin.toFixed(1)}%
               </span>
-            </Link>
+            </div>
+            <div className="col-span-2 text-center">
+              {itemCount > 0 ? (
+                <span className="text-xs px-2 py-1 rounded-full" style={{ backgroundColor: '#dcfce7', color: '#166534' }}>
+                  {itemCount} item{itemCount !== 1 ? 's' : ''}
+                </span>
+              ) : jobHasHeading ? (
+                <span className="text-xs text-gray-400">Empty heading</span>
+              ) : (
+                <span className="text-xs text-gray-400">No items yet</span>
+              )}
+            </div>
+            <div className="col-span-2 text-right">
+              <EditableDate
+                value={job.deliveryDate}
+                onChange={(newDate) => onJobDateChange(job.id, 'deliveryDate', newDate)}
+              />
+            </div>
+            <div className="col-span-2 text-right">
+              <EditableDate
+                value={job.orderCloseDate}
+                onChange={(newDate) => onJobDateChange(job.id, 'orderCloseDate', newDate)}
+              />
+            </div>
+            <div className="col-span-1 text-right">
+              <Link
+                href={`/quote/${projectId}`}
+                className="text-xs px-2 py-1 rounded text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                title="Edit in Master Schedule"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 inline" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                </svg>
+              </Link>
+            </div>
           </div>
-          <div className="col-span-3">
-            <Link href={`/job/${job.id}`} className="text-sm text-gray-700 truncate hover:underline">
-              {job.jobName}
-            </Link>
-          </div>
-          <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
-            {formatCurrency(job.value)}
-          </div>
-          <div className="col-span-1 text-right">
-            <span
-              className="text-sm font-medium"
-              style={{
-                color: job.marginPercent >= 30 ? '#166534' : job.marginPercent >= 25 ? '#92400e' : '#dc2626',
-              }}
-            >
-              {job.marginPercent.toFixed(1)}%
-            </span>
-          </div>
-          <div className="col-span-2 text-right">
-            <EditableDate
-              value={job.deliveryDate}
-              onChange={(newDate) => onJobDateChange(job.id, 'deliveryDate', newDate)}
-            />
-          </div>
-          <div className="col-span-2 text-right">
-            <EditableDate
-              value={job.orderCloseDate}
-              onChange={(newDate) => onJobDateChange(job.id, 'orderCloseDate', newDate)}
-            />
-          </div>
-        </div>
-      ))}
+        );
+      })}
 
       {jobs.length === 0 && (
         <div className="py-8 text-center text-gray-500 text-sm">
@@ -292,7 +345,7 @@ function OverviewTab({
             + Add Job
           </button>
         </div>
-        <JobsTable jobs={project.jobs} onJobDateChange={onJobDateChange} />
+        <JobsTable jobs={project.jobs} projectId={project.id} onJobDateChange={onJobDateChange} />
       </div>
     </div>
   );
@@ -466,9 +519,8 @@ export function ProjectHub({ projectId }: { projectId: string }) {
   const [showNewJobModal, setShowNewJobModal] = useState(false);
   const [localJobs, setLocalJobs] = useState<Job[]>([]);
 
-  // Mock state for master schedule (in real app, would check database)
-  // For demo: projects starting with "proj-" have master schedules, newly created ones don't
-  const [hasMasterSchedule] = useState(projectId.startsWith('proj-'));
+  // Check if master schedule exists (from schedule store)
+  const hasMasterSchedule = useMemo(() => checkHasMasterSchedule(projectId), [projectId]);
 
   // Get project with local date overrides applied
   const project = useMemo(() => {

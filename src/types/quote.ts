@@ -6,6 +6,7 @@ export interface HeadingRow {
   type: 'heading';
   jobNumber: string;
   title: string;
+  jobId?: string; // Links to Job.id for synchronization
 }
 
 export interface SubheadingRow {
