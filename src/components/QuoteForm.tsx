@@ -14,6 +14,8 @@ import {
   initializeScheduleFromJobs,
   syncHeadingToJob,
 } from '@/data/scheduleStore';
+import { hasLineItemPO, getPOForLineItem } from '@/data/poStore';
+import { POPreviewModal } from './POPreviewModal';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -692,6 +694,8 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [isInitialized, setIsInitialized] = useState(false);
+  const [selectedForPO, setSelectedForPO] = useState<Set<string>>(new Set());
+  const [showPOPreviewModal, setShowPOPreviewModal] = useState(false);
 
   // Initialize from schedule store or project jobs
   useEffect(() => {
@@ -1015,6 +1019,54 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
       .filter((row): row is HeadingRow => row.type === 'heading')
       .map(row => row.id);
     setCollapsedHeadings(new Set(headingIds));
+  };
+
+  // PO Selection functions
+  const togglePOSelection = (itemId: string) => {
+    setSelectedForPO(prev => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  // Get visible line items (not under collapsed headings and not already PO'd)
+  const getVisibleLineItems = (): LineItemRow[] => {
+    return quoteData.rows.filter((row, index): row is LineItemRow => {
+      if (row.type !== 'lineItem') return false;
+      if (isRowHidden(index)) return false;
+      if (hasLineItemPO(row.id)) return false;
+      return true;
+    });
+  };
+
+  // Select all visible line items for PO
+  const selectAllForPO = () => {
+    const visibleItems = getVisibleLineItems();
+    setSelectedForPO(new Set(visibleItems.map(item => item.id)));
+  };
+
+  // Deselect all
+  const deselectAllForPO = () => {
+    setSelectedForPO(new Set());
+  };
+
+  // Check if all visible items are selected
+  const areAllVisibleSelected = (): boolean => {
+    const visibleItems = getVisibleLineItems();
+    if (visibleItems.length === 0) return false;
+    return visibleItems.every(item => selectedForPO.has(item.id));
+  };
+
+  // Get selected line items
+  const getSelectedLineItems = (): LineItemRow[] => {
+    return quoteData.rows.filter((row): row is LineItemRow =>
+      row.type === 'lineItem' && selectedForPO.has(row.id)
+    );
   };
 
   // Count items (subheadings + line items) in a section under a heading
@@ -1424,7 +1476,7 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
             <thead>
               {/* Column group headers */}
               <tr>
-                <th colSpan={8} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
+                <th colSpan={9} className="py-1 px-2 text-left text-xs font-normal" style={{ color: '#6b7280' }}></th>
                 <th colSpan={16} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
@@ -1432,6 +1484,20 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
               </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
                 <th style={{ width: '36px', minWidth: '36px' }}></th>
+                {/* PO checkbox column */}
+                <th className="text-center py-2 px-1 font-medium" style={{ color: '#7c3aed', width: '40px', minWidth: '40px' }}>
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="text-xs">PO</span>
+                    <input
+                      type="checkbox"
+                      checked={areAllVisibleSelected()}
+                      onChange={(e) => e.target.checked ? selectAllForPO() : deselectAllForPO()}
+                      className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
+                      style={{ accentColor: '#7c3aed' }}
+                      title="Select all visible items for PO"
+                    />
+                  </div>
+                </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '95px', minWidth: '95px' }}>
                   Job #
                 </th>
@@ -1576,7 +1642,7 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={25} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={26} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -1633,7 +1699,7 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                           </div>
                         </div>
                       </td>
-                      <td colSpan={26} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                      <td colSpan={27} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -1706,6 +1772,28 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                           </button>
                         </div>
                       </div>
+                    </td>
+                    {/* PO Checkbox */}
+                    <td className="py-3 px-1 align-middle text-center">
+                      {hasLineItemPO(item.id) ? (
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span className="text-xs font-medium text-purple-600" title={`PO: ${getPOForLineItem(item.id)}`}>
+                            PO'd
+                          </span>
+                          <span className="text-[10px] text-purple-400 truncate max-w-[40px]" title={getPOForLineItem(item.id) || ''}>
+                            {getPOForLineItem(item.id)?.split('-').slice(0, 2).join('-')}
+                          </span>
+                        </div>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          checked={selectedForPO.has(item.id)}
+                          onChange={() => togglePOSelection(item.id)}
+                          className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
+                          style={{ accentColor: '#7c3aed' }}
+                          title="Select for Purchase Order"
+                        />
+                      )}
                     </td>
                     {/* Job Number */}
                     <td className="py-3 px-2 align-middle">
@@ -1974,6 +2062,71 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
           imageSrc={lightboxImage}
           alt="Full size image"
           onClose={() => setLightboxImage(null)}
+        />
+      )}
+
+      {/* Floating PO Action Bar */}
+      {selectedForPO.size > 0 && (
+        <div
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 px-6 py-3 rounded-xl shadow-lg border"
+          style={{
+            backgroundColor: '#f5f3ff',
+            borderColor: '#7c3aed',
+            boxShadow: '0 10px 40px rgba(124, 58, 237, 0.2)',
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium" style={{ color: '#7c3aed' }}>
+              {selectedForPO.size} item{selectedForPO.size !== 1 ? 's' : ''} selected
+            </span>
+            <span className="text-xs text-purple-400">
+              ({sellCurrencySymbol}
+              {getSelectedLineItems()
+                .reduce((sum, item) => sum + calculateNetPrice(item.listPrice, item.discount) * item.quantity, 0)
+                .toFixed(2)} value)
+            </span>
+          </div>
+          <div className="w-px h-6 bg-purple-200"></div>
+          <button
+            type="button"
+            onClick={() => setShowPOPreviewModal(true)}
+            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
+            onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#6d28d9'}
+            onMouseOut={(e) => e.currentTarget.style.backgroundColor = '#7c3aed'}
+          >
+            Generate PO
+          </button>
+          <button
+            type="button"
+            onClick={deselectAllForPO}
+            className="px-3 py-2 text-sm font-medium rounded-lg transition-colors border"
+            style={{ color: '#7c3aed', borderColor: '#c4b5fd', backgroundColor: 'transparent' }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.backgroundColor = '#ede9fe';
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* PO Preview Modal */}
+      {showPOPreviewModal && (
+        <POPreviewModal
+          selectedItems={getSelectedLineItems()}
+          rows={quoteData.rows}
+          projectId={projectId || ''}
+          onClose={() => setShowPOPreviewModal(false)}
+          onGenerated={(poRefs) => {
+            // Clear selection after generating POs
+            deselectAllForPO();
+            setShowPOPreviewModal(false);
+            alert(`Successfully generated ${poRefs.length} Purchase Order${poRefs.length !== 1 ? 's' : ''}:\n${poRefs.join('\n')}`);
+          }}
         />
       )}
     </div>

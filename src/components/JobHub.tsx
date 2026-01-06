@@ -4,6 +4,8 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import { mockProjects, standaloneJobs } from '@/data/mockProjects';
+import { getPOsForJob } from '@/data/poStore';
+import { PurchaseOrder as StoredPO, PO_CURRENCY_SYMBOLS, formatPODate } from '@/types/purchaseOrder';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -437,68 +439,162 @@ function QuotesTab({ job }: { job: Job }) {
 
 // Purchase Orders Tab
 function PurchaseOrdersTab({ job }: { job: Job }) {
-  const pos = useMemo(() => generateMockPOs(job), [job]);
+  // Get actual POs from the store
+  const storedPOs = useMemo(() => getPOsForJob(job.jobNumber), [job.jobNumber]);
+  // Fall back to mock data if no real POs exist
+  const mockPOs = useMemo(() => generateMockPOs(job), [job]);
+  const showMockData = storedPOs.length === 0;
+
+  // Format currency with symbol
+  const formatPOCurrency = (value: number, currency: string): string => {
+    const symbol = PO_CURRENCY_SYMBOLS[currency as keyof typeof PO_CURRENCY_SYMBOLS] || '£';
+    return `${symbol}${value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  // PO status colors for stored POs
+  const storedPOStatusColors: Record<string, { bg: string; color: string }> = {
+    draft: { bg: '#f3f4f6', color: '#6b7280' },
+    sent: { bg: '#dbeafe', color: '#1d4ed8' },
+    acknowledged: { bg: '#fef3c7', color: '#92400e' },
+    received: { bg: '#dcfce7', color: '#166534' },
+  };
 
   return (
     <div className="space-y-4">
-      <NetSuitePlaceholder />
+      {showMockData && <NetSuitePlaceholder />}
 
       {/* Actions */}
       <div className="flex items-center justify-between">
         <div className="text-sm text-gray-500">
-          {pos.length} purchase order{pos.length !== 1 ? 's' : ''}
+          {showMockData ? (
+            <>{mockPOs.length} purchase order{mockPOs.length !== 1 ? 's' : ''} (mock data)</>
+          ) : (
+            <>{storedPOs.length} purchase order{storedPOs.length !== 1 ? 's' : ''}</>
+          )}
         </div>
-        <button
-          className="px-3 py-2 text-sm font-medium rounded-lg transition-colors"
-          style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
-          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)')}
-          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)')}
-        >
-          + Create PO
-        </button>
+        <div className="text-xs text-purple-600 bg-purple-50 px-3 py-1.5 rounded-lg">
+          Generate POs from the Master Schedule
+        </div>
       </div>
 
-      {/* PO Table */}
-      <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-        <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
-          <div className="col-span-2">PO #</div>
-          <div className="col-span-2">Vendor</div>
-          <div className="col-span-2 text-right">Value</div>
-          <div className="col-span-1">Currency</div>
-          <div className="col-span-2">Status</div>
-          <div className="col-span-1">Order Date</div>
-          <div className="col-span-2">Expected</div>
-        </div>
-
-        {pos.map((po) => (
-          <div
-            key={po.id}
-            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
-          >
-            <div className="col-span-2">
-              <span className="text-sm font-mono" style={{ color: '#374151' }}>{po.poNumber}</span>
-            </div>
-            <div className="col-span-2 text-sm text-gray-700 truncate">{po.vendor}</div>
-            <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
-              {formatCurrency(po.value)}
-            </div>
-            <div className="col-span-1 text-sm text-gray-500">{po.currency}</div>
-            <div className="col-span-2">
-              <span
-                className="text-xs px-2 py-1 rounded-full font-medium capitalize"
-                style={{
-                  backgroundColor: poStatusColors[po.status].bg,
-                  color: poStatusColors[po.status].color,
-                }}
-              >
-                {po.status}
-              </span>
-            </div>
-            <div className="col-span-1 text-sm text-gray-500">{formatDate(po.orderDate)}</div>
-            <div className="col-span-2 text-sm text-gray-500">{formatDate(po.expectedDate)}</div>
+      {/* Stored POs Table */}
+      {!showMockData && (
+        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+          <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-purple-50 border-b border-purple-100 text-xs font-medium uppercase tracking-wide" style={{ color: '#7c3aed' }}>
+            <div className="col-span-2">PO Reference</div>
+            <div className="col-span-2">Vendor</div>
+            <div className="col-span-2 text-right">Ex VAT</div>
+            <div className="col-span-2 text-right">Inc VAT</div>
+            <div className="col-span-1">Status</div>
+            <div className="col-span-1">Date</div>
+            <div className="col-span-2 text-right">Actions</div>
           </div>
-        ))}
-      </div>
+
+          {storedPOs.map((po) => (
+            <div
+              key={po.id}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
+            >
+              <div className="col-span-2">
+                <span className="text-sm font-mono font-medium" style={{ color: '#7c3aed' }}>{po.poReference}</span>
+              </div>
+              <div className="col-span-2 text-sm text-gray-700 truncate" title={po.vendorName}>{po.vendorName}</div>
+              <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
+                {formatPOCurrency(po.totalExVat, po.currency)}
+              </div>
+              <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#285742' }}>
+                {formatPOCurrency(po.totalIncVat, po.currency)}
+              </div>
+              <div className="col-span-1">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                  style={{
+                    backgroundColor: storedPOStatusColors[po.status]?.bg || '#f3f4f6',
+                    color: storedPOStatusColors[po.status]?.color || '#6b7280',
+                  }}
+                >
+                  {po.status}
+                </span>
+              </div>
+              <div className="col-span-1 text-xs text-gray-500">{formatPODate(po.orderDate)}</div>
+              <div className="col-span-2 text-right flex justify-end gap-1">
+                <button className="text-xs px-2 py-1 rounded text-purple-600 hover:bg-purple-50">View</button>
+                <button className="text-xs px-2 py-1 rounded text-purple-600 hover:bg-purple-50">PDF</button>
+                {po.status === 'draft' && (
+                  <button className="text-xs px-2 py-1 rounded text-blue-600 hover:bg-blue-50">Send</button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Mock PO Table (when no real POs) */}
+      {showMockData && (
+        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+          <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+            <div className="col-span-2">PO #</div>
+            <div className="col-span-2">Vendor</div>
+            <div className="col-span-2 text-right">Value</div>
+            <div className="col-span-1">Currency</div>
+            <div className="col-span-2">Status</div>
+            <div className="col-span-1">Order Date</div>
+            <div className="col-span-2">Expected</div>
+          </div>
+
+          {mockPOs.map((po) => (
+            <div
+              key={po.id}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
+            >
+              <div className="col-span-2">
+                <span className="text-sm font-mono" style={{ color: '#374151' }}>{po.poNumber}</span>
+              </div>
+              <div className="col-span-2 text-sm text-gray-700 truncate">{po.vendor}</div>
+              <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
+                {formatCurrency(po.value)}
+              </div>
+              <div className="col-span-1 text-sm text-gray-500">{po.currency}</div>
+              <div className="col-span-2">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                  style={{
+                    backgroundColor: poStatusColors[po.status].bg,
+                    color: poStatusColors[po.status].color,
+                  }}
+                >
+                  {po.status}
+                </span>
+              </div>
+              <div className="col-span-1 text-sm text-gray-500">{formatDate(po.orderDate)}</div>
+              <div className="col-span-2 text-sm text-gray-500">{formatDate(po.expectedDate)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Line items summary */}
+      {!showMockData && storedPOs.length > 0 && (
+        <div className="bg-purple-50 rounded-lg border border-purple-100 p-4">
+          <h4 className="text-sm font-medium text-purple-700 mb-3">PO Line Items Summary</h4>
+          <div className="space-y-2">
+            {storedPOs.map((po) => (
+              <div key={po.id} className="text-xs">
+                <span className="font-mono font-medium text-purple-600">{po.poReference}</span>
+                <span className="text-gray-500 ml-2">— {po.lineItems.length} item{po.lineItems.length !== 1 ? 's' : ''}</span>
+                <ul className="mt-1 ml-4 text-gray-600">
+                  {po.lineItems.slice(0, 3).map((item) => (
+                    <li key={item.id}>• {item.quantity}x {item.description.slice(0, 40)}{item.description.length > 40 ? '...' : ''}</li>
+                  ))}
+                  {po.lineItems.length > 3 && (
+                    <li className="text-gray-400">+ {po.lineItems.length - 3} more items...</li>
+                  )}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
