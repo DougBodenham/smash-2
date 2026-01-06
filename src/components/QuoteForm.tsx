@@ -1358,7 +1358,7 @@ export function QuoteForm() {
               </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
                 <th style={{ width: '36px', minWidth: '36px' }}></th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '70px', minWidth: '70px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '95px', minWidth: '95px' }}>
                   Job #
                 </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '100px', minWidth: '100px' }}>
@@ -1671,11 +1671,11 @@ export function QuoteForm() {
                         onChange={(e) => {
                           updateRow(item.id, 'productName', e.target.value);
                           e.target.style.height = 'auto';
-                          const newHeight = Math.min(Math.max(e.target.scrollHeight, 56), 144);
+                          const newHeight = Math.min(Math.max(e.target.scrollHeight, 120), 200);
                           e.target.style.height = `${newHeight}px`;
                         }}
                         className="w-full px-3 py-2 border border-gray-300 rounded-md transition-colors text-sm overflow-y-auto"
-                        style={{ minHeight: '56px', maxHeight: '144px', resize: 'none' }}
+                        style={{ minHeight: '120px', maxHeight: '200px', resize: 'none' }}
                         onFocus={(e) => { e.target.style.borderColor = '#285742'; e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)'; }}
                         onBlur={(e) => { e.target.style.borderColor = '#d1d5db'; e.target.style.boxShadow = 'none'; }}
                         placeholder="Product description"
