@@ -178,7 +178,7 @@ function ProjectRow({
             return (
               <Link
                 key={job.id}
-                href={`/quote/${job.id}`}
+                href={`/job/${job.id}`}
                 className="flex items-center py-2.5 px-4 pl-12 hover:bg-gray-100/50 transition-colors border-b border-gray-100/50 last:border-b-0"
               >
                 {/* Job Number */}

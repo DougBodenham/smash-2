@@ -110,7 +110,7 @@ function JobsTable({ jobs, projectStatus }: { jobs: Job[]; projectStatus: Projec
         return (
           <Link
             key={job.id}
-            href={`/quote/${job.id}`}
+            href={`/job/${job.id}`}
             className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors items-center"
           >
             <div className="col-span-2">
