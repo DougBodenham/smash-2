@@ -6,6 +6,7 @@ import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, T
 import { QuotePDF } from './pdf/QuotePDF';
 import { PRODUCT_CATEGORIES } from '@/config/categories';
 import Image from 'next/image';
+import Link from 'next/link';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
@@ -1053,6 +1054,16 @@ export function QuoteForm() {
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '95vw' }}>
       {/* Header */}
       <div className="mb-8">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+          style={{ color: '#285742' }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+          </svg>
+          Back to Dashboard
+        </Link>
         <h1 className="text-3xl font-bold" style={{ color: '#100c08' }}>
           Quote Generator
         </h1>
