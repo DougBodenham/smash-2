@@ -13,6 +13,9 @@ import {
 } from '@/data/scheduleStore';
 import { getPOsForProject, getPOsForJob } from '@/data/poStore';
 import { PurchaseOrder, PO_CURRENCY_SYMBOLS, formatPODate } from '@/types/purchaseOrder';
+import { getBudgetsByProjectId } from '@/data/mockBudgets';
+import type { Budget } from '@/types/budget';
+import { ProgrammeView } from './ProgrammeView';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -76,7 +79,7 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] =
 const SUBSIDIARY_OPTIONS = ['TFP Limited', 'TFP BV', 'TFP LLC', 'TFP India'];
 
 // Tab type
-type TabId = 'overview' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
+type TabId = 'overview' | 'budgets' | 'programme' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
 
 interface Tab {
   id: TabId;
@@ -86,6 +89,8 @@ interface Tab {
 
 const TABS: Tab[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'budgets', label: 'Budgets' },
+  { id: 'programme', label: 'Programme' },
   { id: 'quotes', label: 'Quotes' },
   { id: 'purchasing', label: 'Purchasing' },
   { id: 'delivery', label: 'Delivery', disabled: true },
@@ -499,7 +504,170 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
   );
 }
 
-// Coming Soon Tab Content
+// Budgets Tab Content
+function BudgetsTab({ project }: { project: Project }) {
+  const budgets = useMemo(() => getBudgetsByProjectId(project.id), [project.id]);
+  const [showTypeSelector, setShowTypeSelector] = useState(false);
+
+  const statusColors = {
+    draft: { bg: '#f3f4f6', color: '#6b7280' },
+    issued: { bg: '#dbeafe', color: '#1d4ed8' },
+    approved: { bg: '#dcfce7', color: '#166534' },
+  };
+
+  const typeColors = {
+    standard: { bg: '#f3e8ff', color: '#7c3aed' },
+    'multi-floor': { bg: '#dbeafe', color: '#1e40af' },
+  };
+
+  if (budgets.length === 0 && !showTypeSelector) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-purple-50 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Budgets Yet</h3>
+        <p className="text-sm text-gray-500 mb-6 max-w-md mx-auto">
+          Create an early-stage budget to estimate project costs with Bronze, Silver, and Gold pricing tiers.
+        </p>
+        <button
+          onClick={() => setShowTypeSelector(true)}
+          className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
+          style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
+          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#6d28d9')}
+          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#7c3aed')}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+          </svg>
+          New Budget
+        </button>
+      </div>
+    );
+  }
+
+  // Budget type selector modal
+  if (showTypeSelector) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8">
+        <h3 className="text-lg font-semibold text-gray-800 mb-6 text-center">Select Budget Type</h3>
+        <div className="grid grid-cols-2 gap-6 max-w-2xl mx-auto">
+          <Link
+            href={`/budget/new-standard-${project.id}`}
+            className="p-6 rounded-lg border-2 border-gray-200 hover:border-purple-400 transition-colors text-center group"
+          >
+            <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-purple-100 flex items-center justify-center group-hover:bg-purple-200 transition-colors">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            </div>
+            <h4 className="font-semibold text-gray-800 mb-2">Standard Budget</h4>
+            <p className="text-sm text-gray-500">Single location with collapsible sections for different areas</p>
+          </Link>
+          <Link
+            href={`/budget/new-multifloor-${project.id}`}
+            className="p-6 rounded-lg border-2 border-gray-200 hover:border-blue-400 transition-colors text-center group"
+          >
+            <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-blue-100 flex items-center justify-center group-hover:bg-blue-200 transition-colors">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+              </svg>
+            </div>
+            <h4 className="font-semibold text-gray-800 mb-2">Multi-Floor Budget</h4>
+            <p className="text-sm text-gray-500">Multiple floors with quantities spread across floor columns</p>
+          </Link>
+        </div>
+        <div className="text-center mt-6">
+          <button
+            onClick={() => setShowTypeSelector(false)}
+            className="text-sm text-gray-500 hover:text-gray-700"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header with New Budget button */}
+      <div className="flex items-center justify-between">
+        <h3 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+          Project Budgets
+        </h3>
+        <button
+          onClick={() => setShowTypeSelector(true)}
+          className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
+          style={{ color: '#7c3aed', backgroundColor: 'rgba(124, 58, 237, 0.1)' }}
+          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(124, 58, 237, 0.2)')}
+          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(124, 58, 237, 0.1)')}
+        >
+          + New Budget
+        </button>
+      </div>
+
+      {/* Budgets Table */}
+      <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+        <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+          <div className="col-span-4">Budget Name</div>
+          <div className="col-span-2">Type</div>
+          <div className="col-span-2">Status</div>
+          <div className="col-span-2">Last Updated</div>
+          <div className="col-span-2 text-right">Actions</div>
+        </div>
+
+        {budgets.map((budget) => (
+          <Link
+            key={budget.id}
+            href={`/budget/${budget.id}`}
+            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-purple-50 transition-colors"
+          >
+            <div className="col-span-4">
+              <span className="text-sm font-medium text-gray-800">{budget.title}</span>
+            </div>
+            <div className="col-span-2">
+              <span
+                className="text-xs px-2 py-1 rounded-full font-medium"
+                style={{
+                  backgroundColor: typeColors[budget.type].bg,
+                  color: typeColors[budget.type].color,
+                }}
+              >
+                {budget.type === 'multi-floor' ? 'Multi-Floor' : 'Standard'}
+              </span>
+            </div>
+            <div className="col-span-2">
+              <span
+                className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                style={{
+                  backgroundColor: statusColors[budget.status].bg,
+                  color: statusColors[budget.status].color,
+                }}
+              >
+                {budget.status}
+              </span>
+            </div>
+            <div className="col-span-2 text-sm text-gray-500">
+              {formatDate(budget.updatedAt)}
+            </div>
+            <div className="col-span-2 text-right">
+              <span
+                className="text-xs px-3 py-1 rounded font-medium transition-colors"
+                style={{ color: '#7c3aed' }}
+              >
+                Edit →
+              </span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // Purchasing Tab - Shows all POs for the project
 function PurchasingTab({ project }: { project: Project }) {
   // Get all POs for all jobs in this project
@@ -900,6 +1068,8 @@ export function ProjectHub({ projectId }: { projectId: string }) {
             onAddJob={() => setShowNewJobModal(true)}
           />
         )}
+        {activeTab === 'budgets' && <BudgetsTab project={project} />}
+        {activeTab === 'programme' && <ProgrammeView project={project} />}
         {activeTab === 'quotes' && <QuotesTab project={project} hasMasterSchedule={hasMasterSchedule} />}
         {activeTab === 'purchasing' && <PurchasingTab project={project} />}
         {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}

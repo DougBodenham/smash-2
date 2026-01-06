@@ -2,7 +2,8 @@
 
 import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { Project, Job, ProjectStatus } from '@/types/project';
+import { Project, Job, ProjectStatus, InstallationDurationUnit, InstallationType } from '@/types/project';
+import { calculateInstallationStartDate } from '@/types/programme';
 import { mockProjects, standaloneJobs } from '@/data/mockProjects';
 import { getPOsForJob } from '@/data/poStore';
 import { PurchaseOrder as StoredPO, PO_CURRENCY_SYMBOLS, formatPODate } from '@/types/purchaseOrder';
@@ -757,6 +758,11 @@ export function JobHub({ jobId }: { jobId: string }) {
   const baseData = useMemo(() => findJobAndProject(jobId), [jobId]);
   const [activeTab, setActiveTab] = useState<TabId>('quotes');
   const [jobDates, setJobDates] = useState<{ deliveryDate?: string; orderCloseDate?: string }>({});
+  const [installationFields, setInstallationFields] = useState<{
+    installationDuration?: number;
+    installationDurationUnit?: InstallationDurationUnit;
+    installationType?: InstallationType;
+  }>({});
 
   // Mock state for ops/finance closed
   const [opsClosed] = useState(false);
@@ -765,6 +771,19 @@ export function JobHub({ jobId }: { jobId: string }) {
   // Handler for date changes
   const handleDateChange = (field: 'deliveryDate' | 'orderCloseDate', value: string) => {
     setJobDates((prev) => ({
+      ...prev,
+      [field]: value,
+    }));
+    // TODO: Save to database
+    console.log(`Updated ${field} to ${value}`);
+  };
+
+  // Handler for installation field changes
+  const handleInstallationChange = <K extends keyof typeof installationFields>(
+    field: K,
+    value: typeof installationFields[K]
+  ) => {
+    setInstallationFields((prev) => ({
       ...prev,
       [field]: value,
     }));
@@ -796,12 +815,18 @@ export function JobHub({ jobId }: { jobId: string }) {
   }
 
   const { project, isStandalone } = baseData;
-  // Apply date overrides
+  // Apply date and installation field overrides
   const job: Job = {
     ...baseData.job,
     deliveryDate: jobDates.deliveryDate ?? baseData.job.deliveryDate,
     orderCloseDate: jobDates.orderCloseDate ?? baseData.job.orderCloseDate,
+    installationDuration: installationFields.installationDuration ?? baseData.job.installationDuration,
+    installationDurationUnit: installationFields.installationDurationUnit ?? baseData.job.installationDurationUnit,
+    installationType: installationFields.installationType ?? baseData.job.installationType,
   };
+
+  // Calculate installation start date
+  const installationStartDate = calculateInstallationStartDate(job);
 
   const marginAmount = job.value * (job.marginPercent / 100);
 
@@ -957,6 +982,97 @@ export function JobHub({ jobId }: { jobId: string }) {
                 </span>
               )}
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Installation Section */}
+      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-6">
+        <div className="flex items-center gap-2 mb-3">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-gray-500" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd" />
+          </svg>
+          <h3 className="text-sm font-semibold text-gray-700">Installation</h3>
+        </div>
+        <div className="grid grid-cols-4 gap-4">
+          {/* Installation Duration */}
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Duration</div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="1"
+                value={job.installationDuration || ''}
+                onChange={(e) => handleInstallationChange('installationDuration', parseInt(e.target.value) || undefined)}
+                placeholder="—"
+                className="w-16 px-2 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500"
+              />
+              <select
+                value={job.installationDurationUnit || 'days'}
+                onChange={(e) => handleInstallationChange('installationDurationUnit', e.target.value as InstallationDurationUnit)}
+                className="px-2 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500 bg-white"
+              >
+                <option value="days">Days</option>
+                <option value="weeks">Weeks</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Installation Type */}
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Type</div>
+            <select
+              value={job.installationType || ''}
+              onChange={(e) => handleInstallationChange('installationType', e.target.value as InstallationType || undefined)}
+              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500 bg-white"
+            >
+              <option value="">Select type...</option>
+              <option value="in_hours">In Hours</option>
+              <option value="out_of_hours">Out of Hours</option>
+            </select>
+          </div>
+
+          {/* Installation Start Date (calculated) */}
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Install Start</div>
+            <div className="text-base font-medium" style={{ color: installationStartDate ? '#285742' : '#9ca3af' }}>
+              {installationStartDate ? formatDate(installationStartDate.toISOString()) : '—'}
+            </div>
+            {installationStartDate && (
+              <div className="text-xs text-gray-400 mt-0.5">Calculated from delivery</div>
+            )}
+          </div>
+
+          {/* Installation Type Badge */}
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Schedule</div>
+            {job.installationType ? (
+              <span
+                className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-medium"
+                style={{
+                  backgroundColor: job.installationType === 'out_of_hours' ? '#fef3c7' : '#dcfce7',
+                  color: job.installationType === 'out_of_hours' ? '#92400e' : '#166534',
+                }}
+              >
+                {job.installationType === 'out_of_hours' ? (
+                  <>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                      <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
+                    </svg>
+                    Out of Hours
+                  </>
+                ) : (
+                  <>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
+                    </svg>
+                    In Hours
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="text-sm text-gray-400">—</span>
+            )}
           </div>
         </div>
       </div>

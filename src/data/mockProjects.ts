@@ -127,10 +127,11 @@ export const mockProjects: Project[] = [
     totalValue: 485000,
     marginPercent: 32.5,
     createdAt: '2025-06-23',
+    projectStartDate: '2025-01-15',
     jobs: [
-      { id: 'job-001-1', jobNumber: '1001-GS1', jobName: 'Executive Floor Furniture', value: 185000, marginPercent: 35, projectId: 'proj-001', orderCloseDate: '2025-08-22', deliveryDate: '2025-09-15' },
-      { id: 'job-001-2', jobNumber: '1001-GS2', jobName: 'Meeting Rooms L4-L6', value: 165000, marginPercent: 31, projectId: 'proj-001', orderCloseDate: '2025-08-29', deliveryDate: '2025-10-01' },
-      { id: 'job-001-3', jobNumber: '1001-GS3', jobName: 'Reception & Waiting Areas', value: 135000, marginPercent: 32, projectId: 'proj-001', orderCloseDate: '2025-09-07', deliveryDate: '2025-10-15' },
+      { id: 'job-001-1', jobNumber: '1001-GS1', jobName: 'Executive Floor Furniture', value: 185000, marginPercent: 35, projectId: 'proj-001', orderCloseDate: '2025-08-22', deliveryDate: '2025-09-15', installationDuration: 5, installationDurationUnit: 'days', installationType: 'out_of_hours' },
+      { id: 'job-001-2', jobNumber: '1001-GS2', jobName: 'Meeting Rooms L4-L6', value: 165000, marginPercent: 31, projectId: 'proj-001', orderCloseDate: '2025-08-29', deliveryDate: '2025-10-01', installationDuration: 3, installationDurationUnit: 'days', installationType: 'in_hours' },
+      { id: 'job-001-3', jobNumber: '1001-GS3', jobName: 'Reception & Waiting Areas', value: 135000, marginPercent: 32, projectId: 'proj-001', orderCloseDate: '2025-09-07', deliveryDate: '2025-10-15', installationDuration: 4, installationDurationUnit: 'days', installationType: 'out_of_hours' },
     ],
   },
   {
@@ -141,9 +142,10 @@ export const mockProjects: Project[] = [
     totalValue: 320000,
     marginPercent: 28.0,
     createdAt: '2025-07-08',
+    projectStartDate: '2025-03-01',
     jobs: [
-      { id: 'job-002-1', jobNumber: '1002-DEL', jobName: 'Open Plan Workstations', value: 220000, marginPercent: 26, projectId: 'proj-002', orderCloseDate: '2025-08-13', deliveryDate: '2025-11-20' },
-      { id: 'job-002-2', jobNumber: '1002-DE2', jobName: 'Breakout Furniture', value: 100000, marginPercent: 32, projectId: 'proj-002', orderCloseDate: '2025-08-13', deliveryDate: '2025-12-01' },
+      { id: 'job-002-1', jobNumber: '1002-DEL', jobName: 'Open Plan Workstations', value: 220000, marginPercent: 26, projectId: 'proj-002', orderCloseDate: '2025-08-13', deliveryDate: '2025-11-20', installationDuration: 2, installationDurationUnit: 'weeks', installationType: 'in_hours' },
+      { id: 'job-002-2', jobNumber: '1002-DE2', jobName: 'Breakout Furniture', value: 100000, marginPercent: 32, projectId: 'proj-002', orderCloseDate: '2025-08-13', deliveryDate: '2025-12-01', installationDuration: 5, installationDurationUnit: 'days', installationType: 'in_hours' },
     ],
   },
 
@@ -156,8 +158,9 @@ export const mockProjects: Project[] = [
     totalValue: 245000,
     marginPercent: 30.0,
     createdAt: '2025-06-08',
+    projectStartDate: '2025-04-01',
     jobs: [
-      { id: 'job-004-1', jobNumber: '1004-GS4', jobName: 'Full Furniture Package', value: 245000, marginPercent: 30, projectId: 'proj-004', orderCloseDate: '2025-09-22', deliveryDate: '2026-01-15' },
+      { id: 'job-004-1', jobNumber: '1004-GS4', jobName: 'Full Furniture Package', value: 245000, marginPercent: 30, projectId: 'proj-004', orderCloseDate: '2025-09-22', deliveryDate: '2026-01-15', installationDuration: 1, installationDurationUnit: 'weeks', installationType: 'in_hours' },
     ],
   },
   {
@@ -168,9 +171,10 @@ export const mockProjects: Project[] = [
     totalValue: 178000,
     marginPercent: 27.5,
     createdAt: '2025-06-28',
+    projectStartDate: '2025-02-15',
     jobs: [
-      { id: 'job-005-1', jobNumber: '1005-BAR', jobName: 'Agile Working Zone', value: 98000, marginPercent: 28, projectId: 'proj-005', orderCloseDate: '2025-08-11', deliveryDate: '2025-08-15' },
-      { id: 'job-005-2', jobNumber: '1005-BA2', jobName: 'Quiet Focus Pods', value: 80000, marginPercent: 27, projectId: 'proj-005', orderCloseDate: '2025-10-07', deliveryDate: '2025-09-30' },
+      { id: 'job-005-1', jobNumber: '1005-BAR', jobName: 'Agile Working Zone', value: 98000, marginPercent: 28, projectId: 'proj-005', orderCloseDate: '2025-08-11', deliveryDate: '2025-08-15', installationDuration: 3, installationDurationUnit: 'days', installationType: 'in_hours' },
+      { id: 'job-005-2', jobNumber: '1005-BA2', jobName: 'Quiet Focus Pods', value: 80000, marginPercent: 27, projectId: 'proj-005', orderCloseDate: '2025-10-07', deliveryDate: '2025-09-30', installationDuration: 2, installationDurationUnit: 'days', installationType: 'out_of_hours' },
     ],
   },
 

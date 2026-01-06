@@ -2,6 +2,9 @@
 
 export type ProjectStatus = 'pipeline' | 'appointed' | 'won' | 'delivered';
 
+export type InstallationDurationUnit = 'days' | 'weeks';
+export type InstallationType = 'in_hours' | 'out_of_hours';
+
 export interface Job {
   id: string;
   jobNumber: string;      // e.g., "1010-DAB"
@@ -9,8 +12,12 @@ export interface Job {
   value: number;          // Total value in GBP (auto-calculated from schedule when available)
   marginPercent: number;  // Margin percentage (auto-calculated from schedule when available)
   orderCloseDate?: string; // ISO date string - for Pipeline/Appointed
-  deliveryDate?: string;   // ISO date string - for Won/Delivered
+  deliveryDate?: string;   // ISO date string - for Won/Delivered (end of installation)
   projectId: string;
+  // Installation fields
+  installationDuration?: number;  // How long installation takes
+  installationDurationUnit?: InstallationDurationUnit; // days or weeks (default: days)
+  installationType?: InstallationType; // in_hours or out_of_hours (default: in_hours)
   // Standalone job fields (Quick Order - no parent project)
   isStandalone?: boolean;
   clientName?: string;    // Required for standalone jobs
@@ -30,6 +37,7 @@ export interface Project {
   marginPercent: number;  // Weighted average margin
   jobs: Job[];
   createdAt: string;      // ISO date string
+  projectStartDate?: string; // ISO date string - start of project for programme view
 }
 
 export interface Client {
