@@ -1,0 +1,45 @@
+// Project and Job types for dashboard
+
+export type ProjectStatus = 'pipeline' | 'appointed' | 'won' | 'delivered';
+
+export interface Job {
+  id: string;
+  jobNumber: string;      // e.g., "1010-DAB"
+  jobName: string;
+  value: number;          // Total value in GBP
+  marginPercent: number;  // Margin percentage
+  orderCloseDate?: string; // ISO date string - for Pipeline/Appointed
+  deliveryDate?: string;   // ISO date string - for Won/Delivered
+  projectId: string;
+}
+
+export interface Project {
+  id: string;
+  clientName: string;
+  projectName: string;
+  status: ProjectStatus;
+  totalValue: number;     // Sum of all job values
+  marginPercent: number;  // Weighted average margin
+  jobs: Job[];
+  createdAt: string;      // ISO date string
+}
+
+export interface Client {
+  name: string;
+  projects: Project[];
+}
+
+// Financial year runs July to June
+export interface FinancialYear {
+  label: string;          // e.g., "FY 2024/25"
+  startDate: string;      // e.g., "2024-07-01"
+  endDate: string;        // e.g., "2025-06-30"
+}
+
+// Dashboard summary data
+export interface DashboardSummary {
+  pipeline: { totalValue: number; avgMargin: number; projectCount: number };
+  appointed: { totalValue: number; avgMargin: number; projectCount: number };
+  won: { totalValue: number; avgMargin: number; projectCount: number };
+  delivered: { totalValue: number; avgMargin: number; projectCount: number };
+}
