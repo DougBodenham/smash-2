@@ -392,15 +392,83 @@ function CategoryCombobox({
   );
 }
 
-// Image upload button component
+// Image lightbox modal for viewing full-size images
+function ImageLightbox({
+  imageSrc,
+  alt,
+  onClose,
+}: {
+  imageSrc: string;
+  alt: string;
+  onClose: () => void;
+}) {
+  // Close on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center animate-fade-in"
+      onClick={onClose}
+      style={{ animation: 'fadeIn 0.2s ease-out' }}
+    >
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/80" />
+
+      {/* Close button */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+        title="Close (Esc)"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+
+      {/* Image container */}
+      <div
+        className="relative z-10 max-w-[90vw] max-h-[90vh] p-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Image
+          src={imageSrc}
+          alt={alt}
+          width={800}
+          height={800}
+          className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl"
+          style={{ width: 'auto', height: 'auto' }}
+        />
+      </div>
+
+      {/* CSS for fade-in animation */}
+      <style jsx>{`
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+// Image upload button component with lightbox support
 function ImageUploadButton({
   itemId,
   currentImage,
-  onImageChange
+  onImageChange,
+  onViewImage,
 }: {
   itemId: string;
   currentImage?: string;
   onImageChange: (id: string, image: string | undefined) => void;
+  onViewImage?: (imageSrc: string) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -427,6 +495,17 @@ function ImageUploadButton({
     onImageChange(itemId, undefined);
   };
 
+  const handleImageClick = () => {
+    if (currentImage && onViewImage) {
+      onViewImage(currentImage);
+    }
+  };
+
+  const handleChangeImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    fileInputRef.current?.click();
+  };
+
   return (
     <div className="flex items-center gap-2">
       <input
@@ -439,22 +518,36 @@ function ImageUploadButton({
 
       {currentImage ? (
         <div className="relative group">
+          {/* Image thumbnail - click to view */}
           <div
-            className="w-20 h-20 rounded-lg border border-gray-200 overflow-hidden cursor-pointer bg-gray-50 flex items-center justify-center"
-            onClick={() => fileInputRef.current?.click()}
+            className="w-[120px] h-[120px] rounded-lg border border-gray-200 overflow-hidden cursor-pointer bg-gray-50 flex items-center justify-center transition-all duration-200 hover:border-green-500 hover:shadow-md hover:scale-[1.02]"
+            onClick={handleImageClick}
+            title="Click to view full size"
           >
             <Image
               src={currentImage}
               alt="Product"
-              width={80}
-              height={80}
+              width={120}
+              height={120}
               className="max-w-full max-h-full object-contain"
             />
           </div>
+          {/* Change image button - appears on hover */}
+          <button
+            type="button"
+            onClick={handleChangeImage}
+            className="absolute bottom-1 left-1 w-7 h-7 bg-white/90 hover:bg-white text-gray-600 hover:text-gray-800 rounded-md text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center shadow-sm border border-gray-200"
+            title="Change image"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </button>
+          {/* Remove image button */}
           <button
             type="button"
             onClick={handleRemoveImage}
-            className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center shadow-sm"
+            className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center shadow-sm"
             title="Remove image"
           >
             ×
@@ -464,10 +557,10 @@ function ImageUploadButton({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="w-20 h-20 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center text-gray-400 hover:border-gray-400 hover:text-gray-500 hover:bg-gray-50 transition-colors"
-          title="Add product image"
+          className="w-[120px] h-[120px] rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center text-gray-400 hover:border-gray-400 hover:text-gray-500 hover:bg-gray-50 transition-colors"
+          title="Add image"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
           </svg>
         </button>
@@ -582,6 +675,7 @@ export function QuoteForm() {
   const [collapsedHeadings, setCollapsedHeadings] = useState<Set<string>>(new Set());
   const [insertMenuOpenFor, setInsertMenuOpenFor] = useState<string | null>(null);
   const [focusRowId, setFocusRowId] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
   useEffect(() => {
     setQuoteData((prev) => ({
@@ -1270,10 +1364,10 @@ export function QuoteForm() {
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '100px', minWidth: '100px' }}>
                   Product Code
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '88px', minWidth: '88px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '136px', minWidth: '136px' }}>
                   Image
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '88px', minWidth: '88px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '136px', minWidth: '136px' }}>
                   Fabric
                 </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '280px', minWidth: '200px', maxWidth: '280px' }}>
@@ -1564,11 +1658,11 @@ export function QuoteForm() {
                     </td>
                     {/* Image */}
                     <td className="py-3 px-2 align-middle">
-                      <ImageUploadButton itemId={item.id} currentImage={item.image} onImageChange={updateLineItemImage} />
+                      <ImageUploadButton itemId={item.id} currentImage={item.image} onImageChange={updateLineItemImage} onViewImage={setLightboxImage} />
                     </td>
                     {/* Fabric Image */}
                     <td className="py-3 px-2 align-middle">
-                      <ImageUploadButton itemId={item.id} currentImage={item.fabricImage} onImageChange={updateLineItemFabricImage} />
+                      <ImageUploadButton itemId={item.id} currentImage={item.fabricImage} onImageChange={updateLineItemFabricImage} onViewImage={setLightboxImage} />
                     </td>
                     {/* Description */}
                     <td className="py-3 px-2 align-top" style={{ maxWidth: '280px', minWidth: '200px' }}>
@@ -1799,6 +1893,15 @@ export function QuoteForm() {
           )}
         </button>
       </div>
+
+      {/* Image Lightbox */}
+      {lightboxImage && (
+        <ImageLightbox
+          imageSrc={lightboxImage}
+          alt="Full size image"
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
     </div>
   );
 }
