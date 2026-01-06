@@ -4,13 +4,14 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
 import {
-  mockProjects,
   financialYears,
   getCurrentFY,
-  getProjectsByStatus,
+  getProjectsByStatusAndFY,
   groupProjectsByClient,
   calculateDashboardSummary,
+  getProjectsByFY,
 } from '@/data/mockProjects';
+import { FinancialYear } from '@/types/project';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -465,9 +466,14 @@ function StatusSection({
 
 // Main Dashboard Component
 export function Dashboard() {
-  const [selectedFY, setSelectedFY] = useState(getCurrentFY());
+  const [selectedFY, setSelectedFY] = useState<FinancialYear>(getCurrentFY());
   const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
-  const summary = useMemo(() => calculateDashboardSummary(), []);
+
+  // Calculate summary for selected FY
+  const summary = useMemo(() => calculateDashboardSummary(selectedFY), [selectedFY]);
+
+  // Check if there are any projects in selected FY
+  const totalProjectsInFY = useMemo(() => getProjectsByFY(selectedFY).length, [selectedFY]);
 
   // Handler for job date changes (local state for now)
   const handleJobDateChange = (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => {
@@ -494,10 +500,11 @@ export function Dashboard() {
     }));
   };
 
-  const pipelineProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('pipeline')), [jobDates]);
-  const appointedProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('appointed')), [jobDates]);
-  const wonProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('won')), [jobDates]);
-  const deliveredProjects = useMemo(() => applyDateOverrides(getProjectsByStatus('delivered')), [jobDates]);
+  // Filter projects by status AND selected FY
+  const pipelineProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('pipeline', selectedFY)), [jobDates, selectedFY]);
+  const appointedProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('appointed', selectedFY)), [jobDates, selectedFY]);
+  const wonProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('won', selectedFY)), [jobDates, selectedFY]);
+  const deliveredProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('delivered', selectedFY)), [jobDates, selectedFY]);
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1400px' }}>
@@ -581,34 +588,51 @@ export function Dashboard() {
         />
       </div>
 
-      {/* Status Sections */}
-      <div className="space-y-4">
-        <StatusSection
-          title="Pipeline"
-          status="pipeline"
-          projects={pipelineProjects}
-          defaultExpanded={true}
-          onJobDateChange={handleJobDateChange}
-        />
-        <StatusSection
-          title="Appointed"
-          status="appointed"
-          projects={appointedProjects}
-          onJobDateChange={handleJobDateChange}
-        />
-        <StatusSection
-          title="Won"
-          status="won"
-          projects={wonProjects}
-          onJobDateChange={handleJobDateChange}
-        />
-        <StatusSection
-          title="Delivered"
-          status="delivered"
-          projects={deliveredProjects}
-          onJobDateChange={handleJobDateChange}
-        />
-      </div>
+      {/* Status Sections or Empty State */}
+      {totalProjectsInFY === 0 ? (
+        <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-gray-700 mb-2">No Projects in {selectedFY.label}</h3>
+          <p className="text-sm text-gray-500 mb-4">
+            There are no projects with client delivery dates in this financial year.
+          </p>
+          <p className="text-xs text-gray-400">
+            Try selecting a different financial year to view projects.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <StatusSection
+            title="Pipeline"
+            status="pipeline"
+            projects={pipelineProjects}
+            defaultExpanded={true}
+            onJobDateChange={handleJobDateChange}
+          />
+          <StatusSection
+            title="Appointed"
+            status="appointed"
+            projects={appointedProjects}
+            onJobDateChange={handleJobDateChange}
+          />
+          <StatusSection
+            title="Won"
+            status="won"
+            projects={wonProjects}
+            onJobDateChange={handleJobDateChange}
+          />
+          <StatusSection
+            title="Delivered"
+            status="delivered"
+            projects={deliveredProjects}
+            onJobDateChange={handleJobDateChange}
+          />
+        </div>
+      )}
 
       {/* Footer spacing */}
       <div className="h-8"></div>
