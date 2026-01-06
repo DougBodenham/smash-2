@@ -395,6 +395,11 @@ export const getStandaloneJobsByFY = (fy: FinancialYear): Job[] => {
   return standaloneJobs.filter(job => isDateInFY(job.deliveryDate, fy));
 };
 
+// Calculate profit from value and margin percentage
+export const calculateProfit = (value: number, marginPercent: number): number => {
+  return (marginPercent / 100) * value;
+};
+
 // Calculate dashboard summary for a specific FY
 export const calculateDashboardSummary = (fy?: FinancialYear) => {
   const calcStatusSummary = (status: Project['status']) => {
@@ -402,10 +407,11 @@ export const calculateDashboardSummary = (fy?: FinancialYear) => {
       ? getProjectsByStatusAndFY(status, fy)
       : getProjectsByStatus(status);
     const totalValue = projects.reduce((sum, p) => sum + p.totalValue, 0);
+    const totalProfit = projects.reduce((sum, p) => sum + calculateProfit(p.totalValue, p.marginPercent), 0);
     const avgMargin = projects.length > 0
       ? projects.reduce((sum, p) => sum + p.marginPercent, 0) / projects.length
       : 0;
-    return { totalValue, avgMargin, projectCount: projects.length };
+    return { totalValue, totalProfit, avgMargin, projectCount: projects.length };
   };
 
   return {

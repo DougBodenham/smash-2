@@ -9,6 +9,7 @@ import {
   getProjectsByStatusAndFY,
   groupProjectsByClient,
   calculateDashboardSummary,
+  calculateProfit,
   getProjectsByFY,
   getStandaloneJobsByFY,
 } from '@/data/mockProjects';
@@ -163,6 +164,7 @@ function EditableDate({
 function SummaryCard({
   title,
   totalValue,
+  totalProfit,
   avgMargin,
   projectCount,
   color,
@@ -170,6 +172,7 @@ function SummaryCard({
 }: {
   title: string;
   totalValue: number;
+  totalProfit: number;
   avgMargin: number;
   projectCount: number;
   color: string;
@@ -191,8 +194,13 @@ function SummaryCard({
       <div className="text-2xl font-bold mb-1" style={{ color: '#100c08' }}>
         {formatCurrency(totalValue)}
       </div>
-      <div className="text-sm" style={{ color: '#6b7280' }}>
-        Avg margin: <span className="font-medium" style={{ color }}>{avgMargin.toFixed(1)}%</span>
+      <div className="flex items-center gap-4 text-sm" style={{ color: '#6b7280' }}>
+        <span>
+          Profit: <span className="font-medium" style={{ color: '#166534' }}>{formatCurrency(totalProfit)}</span>
+        </span>
+        <span>
+          Margin: <span className="font-medium" style={{ color }}>{avgMargin.toFixed(1)}%</span>
+        </span>
       </div>
     </div>
   );
@@ -256,6 +264,13 @@ function ProjectRow({
           </span>
         </div>
 
+        {/* Profit */}
+        <div className="w-24 text-right">
+          <span className="text-sm font-medium" style={{ color: '#166534' }}>
+            {formatFullCurrency(calculateProfit(project.totalValue, project.marginPercent))}
+          </span>
+        </div>
+
         {/* Margin */}
         <div className="w-16 text-right">
           <span
@@ -315,6 +330,13 @@ function ProjectRow({
               {/* Value */}
               <div className="w-24 text-right">
                 <span className="text-sm text-gray-600">{formatFullCurrency(job.value)}</span>
+              </div>
+
+              {/* Profit */}
+              <div className="w-24 text-right">
+                <span className="text-sm font-medium" style={{ color: '#166534' }}>
+                  {formatFullCurrency(calculateProfit(job.value, job.marginPercent))}
+                </span>
               </div>
 
               {/* Margin */}
@@ -436,6 +458,7 @@ function StatusSection({
             <div className="w-7"></div>
             <div className="flex-1">Project / Job</div>
             <div className="w-24 text-right">Value</div>
+            <div className="w-24 text-right">Profit</div>
             <div className="w-16 text-right">Margin</div>
             <div className="w-24 text-right">Delivery</div>
             <div className="w-24 text-right">Close</div>
@@ -523,6 +546,7 @@ function QuickOrdersSection({
           <div className="flex items-center py-2 px-4 text-xs font-medium uppercase tracking-wide text-gray-500 bg-gray-50/50 border-b border-gray-100">
             <div className="flex-1">Client / Job</div>
             <div className="w-24 text-right">Value</div>
+            <div className="w-24 text-right">Profit</div>
             <div className="w-16 text-right">Margin</div>
             <div className="w-24 text-right">Delivery</div>
             <div className="w-24 text-right">Close</div>
@@ -554,6 +578,13 @@ function QuickOrdersSection({
               {/* Value */}
               <div className="w-24 text-right">
                 <span className="text-sm text-gray-600">{formatFullCurrency(job.value)}</span>
+              </div>
+
+              {/* Profit */}
+              <div className="w-24 text-right">
+                <span className="text-sm font-medium" style={{ color: '#166534' }}>
+                  {formatFullCurrency(calculateProfit(job.value, job.marginPercent))}
+                </span>
               </div>
 
               {/* Margin */}
@@ -726,6 +757,7 @@ export function Dashboard() {
         <SummaryCard
           title="Pipeline"
           totalValue={summary.pipeline.totalValue}
+          totalProfit={summary.pipeline.totalProfit}
           avgMargin={summary.pipeline.avgMargin}
           projectCount={summary.pipeline.projectCount}
           color="#7c3aed"
@@ -734,6 +766,7 @@ export function Dashboard() {
         <SummaryCard
           title="Appointed"
           totalValue={summary.appointed.totalValue}
+          totalProfit={summary.appointed.totalProfit}
           avgMargin={summary.appointed.avgMargin}
           projectCount={summary.appointed.projectCount}
           color="#0891b2"
@@ -742,6 +775,7 @@ export function Dashboard() {
         <SummaryCard
           title="Won"
           totalValue={summary.won.totalValue}
+          totalProfit={summary.won.totalProfit}
           avgMargin={summary.won.avgMargin}
           projectCount={summary.won.projectCount}
           color="#059669"
@@ -750,6 +784,7 @@ export function Dashboard() {
         <SummaryCard
           title="Delivered"
           totalValue={summary.delivered.totalValue}
+          totalProfit={summary.delivered.totalProfit}
           avgMargin={summary.delivered.avgMargin}
           projectCount={summary.delivered.projectCount}
           color="#6b7280"
