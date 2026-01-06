@@ -1,0 +1,496 @@
+'use client';
+
+import { useState, useMemo } from 'react';
+import Link from 'next/link';
+import { Project, Job, ProjectStatus } from '@/types/project';
+import { mockProjects } from '@/data/mockProjects';
+
+// Format currency
+const formatCurrency = (value: number): string => {
+  return `£${value.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+};
+
+// Format date
+const formatDate = (dateStr: string | undefined): string => {
+  if (!dateStr) return '—';
+  const date = new Date(dateStr);
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+// Get date status for colour coding
+const getDateStatus = (dateStr: string | undefined): 'past' | 'soon' | 'normal' => {
+  if (!dateStr) return 'normal';
+  const date = new Date(dateStr);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.ceil((date.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) return 'past';
+  if (diffDays <= 7) return 'soon';
+  return 'normal';
+};
+
+// Status options
+const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] = [
+  { value: 'pipeline', label: 'Pipeline', color: '#7c3aed' },
+  { value: 'appointed', label: 'Appointed', color: '#0891b2' },
+  { value: 'won', label: 'Won', color: '#059669' },
+  { value: 'delivered', label: 'Delivered', color: '#6b7280' },
+];
+
+// Subsidiary options
+const SUBSIDIARY_OPTIONS = ['TFP Limited', 'TFP BV', 'TFP LLC', 'TFP India'];
+
+// Tab type
+type TabId = 'overview' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
+
+interface Tab {
+  id: TabId;
+  label: string;
+  disabled?: boolean;
+}
+
+const TABS: Tab[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'quotes', label: 'Quotes' },
+  { id: 'purchasing', label: 'Purchasing', disabled: true },
+  { id: 'delivery', label: 'Delivery', disabled: true },
+  { id: 'invoicing', label: 'Invoicing', disabled: true },
+];
+
+// Mock quote data for the Quotes tab
+interface QuoteVersion {
+  id: string;
+  version: number;
+  jobNumber: string;
+  status: 'draft' | 'issued' | 'accepted';
+  lastEdited: string;
+  issuedDate?: string;
+}
+
+// Generate mock quotes for a project
+const generateMockQuotes = (project: Project): QuoteVersion[] => {
+  return project.jobs.map((job, index) => ({
+    id: `quote-${job.id}`,
+    version: Math.floor(Math.random() * 3) + 1,
+    jobNumber: job.jobNumber,
+    status: index === 0 ? 'draft' : index === 1 ? 'issued' : 'accepted',
+    lastEdited: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
+    issuedDate: index > 0 ? new Date(Date.now() - Math.random() * 14 * 24 * 60 * 60 * 1000).toISOString() : undefined,
+  }));
+};
+
+// Jobs Table Component
+function JobsTable({ jobs, projectStatus }: { jobs: Job[]; projectStatus: ProjectStatus }) {
+  const keyDateField = projectStatus === 'pipeline' || projectStatus === 'appointed' ? 'orderCloseDate' : 'deliveryDate';
+  const keyDateLabel = projectStatus === 'pipeline' || projectStatus === 'appointed' ? 'Order Close' : 'Delivery';
+
+  const dateColors = {
+    past: { bg: '#fef2f2', color: '#dc2626' },
+    soon: { bg: '#fffbeb', color: '#d97706' },
+    normal: { bg: 'transparent', color: '#6b7280' },
+  };
+
+  return (
+    <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+      {/* Table Header */}
+      <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+        <div className="col-span-2">Job #</div>
+        <div className="col-span-3">Name</div>
+        <div className="col-span-2 text-right">Value</div>
+        <div className="col-span-1 text-right">Margin</div>
+        <div className="col-span-2 text-right">Order Close</div>
+        <div className="col-span-2 text-right">Delivery</div>
+      </div>
+
+      {/* Table Body */}
+      {jobs.map((job) => {
+        const orderDateStatus = getDateStatus(job.orderCloseDate);
+        const deliveryDateStatus = getDateStatus(job.deliveryDate);
+
+        return (
+          <Link
+            key={job.id}
+            href={`/quote/${job.id}`}
+            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 hover:bg-gray-50 transition-colors items-center"
+          >
+            <div className="col-span-2">
+              <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
+                {job.jobNumber}
+              </span>
+            </div>
+            <div className="col-span-3 text-sm text-gray-700 truncate">
+              {job.jobName}
+            </div>
+            <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
+              {formatCurrency(job.value)}
+            </div>
+            <div className="col-span-1 text-right">
+              <span
+                className="text-sm font-medium"
+                style={{
+                  color: job.marginPercent >= 30 ? '#166534' : job.marginPercent >= 25 ? '#92400e' : '#dc2626',
+                }}
+              >
+                {job.marginPercent.toFixed(1)}%
+              </span>
+            </div>
+            <div className="col-span-2 text-right">
+              <span
+                className="text-xs px-2 py-1 rounded"
+                style={{
+                  backgroundColor: dateColors[orderDateStatus].bg,
+                  color: dateColors[orderDateStatus].color,
+                }}
+              >
+                {formatDate(job.orderCloseDate)}
+              </span>
+            </div>
+            <div className="col-span-2 text-right">
+              <span
+                className="text-xs px-2 py-1 rounded"
+                style={{
+                  backgroundColor: dateColors[deliveryDateStatus].bg,
+                  color: dateColors[deliveryDateStatus].color,
+                }}
+              >
+                {formatDate(job.deliveryDate)}
+              </span>
+            </div>
+          </Link>
+        );
+      })}
+
+      {jobs.length === 0 && (
+        <div className="py-8 text-center text-gray-500 text-sm">
+          No jobs in this project yet
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Overview Tab Content
+function OverviewTab({ project }: { project: Project }) {
+  return (
+    <div className="space-y-6">
+      {/* Jobs Section */}
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+            Jobs
+          </h3>
+          <button
+            className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
+            style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)')}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)')}
+          >
+            + Add Job
+          </button>
+        </div>
+        <JobsTable jobs={project.jobs} projectStatus={project.status} />
+      </div>
+    </div>
+  );
+}
+
+// Quotes Tab Content
+function QuotesTab({ project }: { project: Project }) {
+  const quotes = useMemo(() => generateMockQuotes(project), [project]);
+  const masterQuote = quotes[0];
+
+  const statusColors = {
+    draft: { bg: '#f3f4f6', color: '#6b7280' },
+    issued: { bg: '#dbeafe', color: '#1d4ed8' },
+    accepted: { bg: '#dcfce7', color: '#166534' },
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Master Schedule Card */}
+      <div className="bg-white rounded-lg border border-gray-200 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-lg font-semibold" style={{ color: '#100c08' }}>
+              Master Schedule
+            </h3>
+            <p className="text-sm text-gray-500 mt-1">
+              Combined quote for all jobs in this project
+            </p>
+          </div>
+          <Link
+            href={`/quote/${project.id}`}
+            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#285742', color: '#ffffff' }}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
+          >
+            Edit Master Schedule
+          </Link>
+        </div>
+        <div className="flex items-center gap-6 text-sm">
+          <div>
+            <span className="text-gray-500">Version:</span>
+            <span className="ml-2 font-medium" style={{ color: '#100c08' }}>v{masterQuote?.version || 1}</span>
+          </div>
+          <div>
+            <span className="text-gray-500">Last edited:</span>
+            <span className="ml-2 font-medium" style={{ color: '#100c08' }}>
+              {formatDate(masterQuote?.lastEdited)}
+            </span>
+          </div>
+          <div>
+            <span className="text-gray-500">Total value:</span>
+            <span className="ml-2 font-semibold" style={{ color: '#285742' }}>
+              {formatCurrency(project.totalValue)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Issued Quotes by Job */}
+      <div>
+        <h3 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
+          Issued Quotes
+        </h3>
+        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+          {/* Table Header */}
+          <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+            <div className="col-span-2">Job #</div>
+            <div className="col-span-3">Version</div>
+            <div className="col-span-2">Status</div>
+            <div className="col-span-3">Issued Date</div>
+            <div className="col-span-2 text-right">Actions</div>
+          </div>
+
+          {/* Table Body */}
+          {quotes.map((quote) => (
+            <div
+              key={quote.id}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center"
+            >
+              <div className="col-span-2">
+                <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
+                  {quote.jobNumber}
+                </span>
+              </div>
+              <div className="col-span-3 text-sm text-gray-700">
+                Version {quote.version}
+              </div>
+              <div className="col-span-2">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                  style={{
+                    backgroundColor: statusColors[quote.status].bg,
+                    color: statusColors[quote.status].color,
+                  }}
+                >
+                  {quote.status}
+                </span>
+              </div>
+              <div className="col-span-3 text-sm text-gray-500">
+                {quote.issuedDate ? formatDate(quote.issuedDate) : '—'}
+              </div>
+              <div className="col-span-2 text-right">
+                {quote.status === 'draft' && (
+                  <button
+                    className="text-xs px-3 py-1 rounded font-medium transition-colors"
+                    style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
+                    onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)')}
+                    onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)')}
+                  >
+                    Issue Quote
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Coming Soon Tab Content
+function ComingSoonTab({ tabName }: { tabName: string }) {
+  return (
+    <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+      <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+        </svg>
+      </div>
+      <h3 className="text-lg font-semibold text-gray-700 mb-2">{tabName}</h3>
+      <p className="text-sm text-gray-500">Coming Soon</p>
+      <p className="text-xs text-gray-400 mt-2">This feature is under development</p>
+    </div>
+  );
+}
+
+// Main ProjectHub Component
+export function ProjectHub({ projectId }: { projectId: string }) {
+  const project = useMemo(() => mockProjects.find((p) => p.id === projectId), [projectId]);
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const [status, setStatus] = useState<ProjectStatus>(project?.status || 'pipeline');
+  const [subsidiary, setSubsidiary] = useState('TFP Limited');
+
+  if (!project) {
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
+        <div className="mb-8">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Dashboard
+          </Link>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+          <h2 className="text-xl font-semibold text-gray-700 mb-2">Project Not Found</h2>
+          <p className="text-gray-500">The requested project could not be found.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const statusOption = STATUS_OPTIONS.find((s) => s.value === status);
+
+  return (
+    <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
+      {/* Header */}
+      <div className="mb-6">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+          style={{ color: '#285742' }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+          </svg>
+          Back to Dashboard
+        </Link>
+
+        <div className="flex items-start justify-between">
+          <div>
+            <h1 className="text-2xl font-bold" style={{ color: '#100c08' }}>
+              {project.projectName}
+            </h1>
+            <p className="text-lg mt-1" style={{ color: '#285742' }}>
+              {project.clientName}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {/* Status Dropdown */}
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as ProjectStatus)}
+              className="px-3 py-2 text-sm font-medium rounded-lg border-2 transition-colors cursor-pointer"
+              style={{
+                borderColor: statusOption?.color,
+                color: statusOption?.color,
+                backgroundColor: `${statusOption?.color}10`,
+              }}
+            >
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            {/* Subsidiary Badge */}
+            <select
+              value={subsidiary}
+              onChange={(e) => setSubsidiary(e.target.value)}
+              className="px-3 py-2 text-sm font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 cursor-pointer"
+            >
+              {SUBSIDIARY_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Key Details Row */}
+      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-6">
+        <div className="grid grid-cols-4 gap-6">
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Total Project Value</div>
+            <div className="text-xl font-bold" style={{ color: '#285742' }}>
+              {formatCurrency(project.totalValue)}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Overall Margin</div>
+            <div
+              className="text-xl font-bold"
+              style={{
+                color: project.marginPercent >= 30 ? '#166534' : project.marginPercent >= 25 ? '#92400e' : '#dc2626',
+              }}
+            >
+              {project.marginPercent.toFixed(1)}%
+            </div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Furniture Consultant</div>
+            <div className="text-lg font-medium" style={{ color: '#100c08' }}>
+              James Wilson
+            </div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Created</div>
+            <div className="text-lg font-medium" style={{ color: '#100c08' }}>
+              {formatDate(project.createdAt)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="border-b border-gray-200 mb-6">
+        <nav className="flex gap-6">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => !tab.disabled && setActiveTab(tab.id)}
+              disabled={tab.disabled}
+              className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+                tab.disabled
+                  ? 'text-gray-400 border-transparent cursor-not-allowed'
+                  : activeTab === tab.id
+                  ? 'border-green-600'
+                  : 'text-gray-500 border-transparent hover:text-gray-700 hover:border-gray-300'
+              }`}
+              style={activeTab === tab.id && !tab.disabled ? { color: '#285742', borderColor: '#285742' } : undefined}
+            >
+              {tab.label}
+              {tab.disabled && (
+                <span className="ml-1.5 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-400">Soon</span>
+              )}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      {/* Tab Content */}
+      <div>
+        {activeTab === 'overview' && <OverviewTab project={project} />}
+        {activeTab === 'quotes' && <QuotesTab project={project} />}
+        {activeTab === 'purchasing' && <ComingSoonTab tabName="Purchasing" />}
+        {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}
+        {activeTab === 'invoicing' && <ComingSoonTab tabName="Invoicing" />}
+      </div>
+
+      {/* Footer spacing */}
+      <div className="h-8"></div>
+    </div>
+  );
+}
