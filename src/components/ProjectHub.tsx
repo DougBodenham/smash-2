@@ -11,6 +11,8 @@ import {
   hasMasterSchedule as checkHasMasterSchedule,
   calculateJobValueFromSchedule,
 } from '@/data/scheduleStore';
+import { getPOsForProject, getPOsForJob } from '@/data/poStore';
+import { PurchaseOrder, PO_CURRENCY_SYMBOLS, formatPODate } from '@/types/purchaseOrder';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -85,7 +87,7 @@ interface Tab {
 const TABS: Tab[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'quotes', label: 'Quotes' },
-  { id: 'purchasing', label: 'Purchasing', disabled: true },
+  { id: 'purchasing', label: 'Purchasing' },
   { id: 'delivery', label: 'Delivery', disabled: true },
   { id: 'invoicing', label: 'Invoicing', disabled: true },
 ];
@@ -498,6 +500,154 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
 }
 
 // Coming Soon Tab Content
+// Purchasing Tab - Shows all POs for the project
+function PurchasingTab({ project }: { project: Project }) {
+  // Get all POs for all jobs in this project
+  const projectPOs = useMemo(() => {
+    const allPOs: Array<PurchaseOrder & { jobName: string }> = [];
+    for (const job of project.jobs) {
+      const jobPOs = getPOsForJob(job.jobNumber);
+      for (const po of jobPOs) {
+        allPOs.push({ ...po, jobName: job.jobName });
+      }
+    }
+    return allPOs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [project.jobs]);
+
+  // Status colors
+  const statusColors: Record<string, { bg: string; color: string }> = {
+    draft: { bg: '#f3f4f6', color: '#6b7280' },
+    sent: { bg: '#dbeafe', color: '#1d4ed8' },
+    acknowledged: { bg: '#fef3c7', color: '#92400e' },
+    received: { bg: '#dcfce7', color: '#166534' },
+  };
+
+  // Format currency with symbol
+  const formatPOCurrency = (value: number, currency: string): string => {
+    const symbol = PO_CURRENCY_SYMBOLS[currency as keyof typeof PO_CURRENCY_SYMBOLS] || '£';
+    return `${symbol}${value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  // Calculate totals
+  const totals = useMemo(() => {
+    const byStatus = {
+      draft: 0,
+      sent: 0,
+      acknowledged: 0,
+      received: 0,
+    };
+    let total = 0;
+    for (const po of projectPOs) {
+      byStatus[po.status] += po.totalExVat;
+      total += po.totalExVat;
+    }
+    return { byStatus, total };
+  }, [projectPOs]);
+
+  if (projectPOs.length === 0) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-purple-50 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Purchase Orders Yet</h3>
+        <p className="text-sm text-gray-500">Generate POs from the Master Schedule</p>
+        <Link
+          href={`/quote/${project.id}?tab=schedule`}
+          className="inline-block mt-4 px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+          style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
+        >
+          Go to Master Schedule
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Summary Cards */}
+      <div className="grid grid-cols-5 gap-4">
+        <div className="bg-white rounded-lg border border-gray-200 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Total POs</div>
+          <div className="text-2xl font-bold" style={{ color: '#7c3aed' }}>{projectPOs.length}</div>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Draft</div>
+          <div className="text-xl font-semibold text-gray-500">
+            {projectPOs.filter(p => p.status === 'draft').length}
+          </div>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Sent</div>
+          <div className="text-xl font-semibold text-blue-600">
+            {projectPOs.filter(p => p.status === 'sent').length}
+          </div>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Acknowledged</div>
+          <div className="text-xl font-semibold text-amber-600">
+            {projectPOs.filter(p => p.status === 'acknowledged').length}
+          </div>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Total Value</div>
+          <div className="text-xl font-bold" style={{ color: '#285742' }}>
+            £{totals.total.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+          </div>
+        </div>
+      </div>
+
+      {/* PO Table */}
+      <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+        <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-purple-50 border-b border-purple-100 text-xs font-medium uppercase tracking-wide" style={{ color: '#7c3aed' }}>
+          <div className="col-span-2">PO Reference</div>
+          <div className="col-span-2">Job</div>
+          <div className="col-span-2">Vendor</div>
+          <div className="col-span-2 text-right">Value (Ex VAT)</div>
+          <div className="col-span-1">Status</div>
+          <div className="col-span-1">Date</div>
+          <div className="col-span-2">Required W/E</div>
+        </div>
+
+        {projectPOs.map((po) => (
+          <Link
+            key={po.id}
+            href={`/po/${po.id}`}
+            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-purple-50 transition-colors cursor-pointer"
+          >
+            <div className="col-span-2">
+              <span className="text-sm font-mono font-medium" style={{ color: '#7c3aed' }}>{po.poReference}</span>
+            </div>
+            <div className="col-span-2">
+              <span className="text-sm text-gray-700">{po.jobNumber}</span>
+              <span className="block text-xs text-gray-400 truncate">{po.jobName}</span>
+            </div>
+            <div className="col-span-2 text-sm text-gray-700 truncate" title={po.vendorName}>{po.vendorName}</div>
+            <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
+              {formatPOCurrency(po.totalExVat, po.currency)}
+            </div>
+            <div className="col-span-1">
+              <span
+                className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                style={{
+                  backgroundColor: statusColors[po.status]?.bg || '#f3f4f6',
+                  color: statusColors[po.status]?.color || '#6b7280',
+                }}
+              >
+                {po.status}
+              </span>
+            </div>
+            <div className="col-span-1 text-xs text-gray-500">{formatPODate(po.orderDate)}</div>
+            <div className="col-span-2 text-xs text-gray-500">{formatPODate(po.requiredWeekEnding)}</div>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ComingSoonTab({ tabName }: { tabName: string }) {
   return (
     <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
@@ -751,7 +901,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
           />
         )}
         {activeTab === 'quotes' && <QuotesTab project={project} hasMasterSchedule={hasMasterSchedule} />}
-        {activeTab === 'purchasing' && <ComingSoonTab tabName="Purchasing" />}
+        {activeTab === 'purchasing' && <PurchasingTab project={project} />}
         {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}
         {activeTab === 'invoicing' && <ComingSoonTab tabName="Invoicing" />}
       </div>

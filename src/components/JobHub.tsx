@@ -491,9 +491,10 @@ function PurchaseOrdersTab({ job }: { job: Job }) {
           </div>
 
           {storedPOs.map((po) => (
-            <div
+            <Link
               key={po.id}
-              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
+              href={`/po/${po.id}`}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-purple-50 transition-colors cursor-pointer"
             >
               <div className="col-span-2">
                 <span className="text-sm font-mono font-medium" style={{ color: '#7c3aed' }}>{po.poReference}</span>
@@ -518,13 +519,12 @@ function PurchaseOrdersTab({ job }: { job: Job }) {
               </div>
               <div className="col-span-1 text-xs text-gray-500">{formatPODate(po.orderDate)}</div>
               <div className="col-span-2 text-right flex justify-end gap-1">
-                <button className="text-xs px-2 py-1 rounded text-purple-600 hover:bg-purple-50">View</button>
-                <button className="text-xs px-2 py-1 rounded text-purple-600 hover:bg-purple-50">PDF</button>
+                <span className="text-xs px-2 py-1 rounded text-purple-600 hover:bg-purple-100 bg-purple-50">View</span>
                 {po.status === 'draft' && (
-                  <button className="text-xs px-2 py-1 rounded text-blue-600 hover:bg-blue-50">Send</button>
+                  <span className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-600">Draft</span>
                 )}
               </div>
-            </div>
+            </Link>
           ))}
         </div>
       )}
