@@ -19,6 +19,7 @@ import { hasLineItemPO, getPOForLineItem } from '@/data/poStore';
 import { POPreviewModal } from './POPreviewModal';
 import { SortableList, SortableRow, DragHandle, DragHandleCell } from './dnd';
 import { arrayMove } from '@dnd-kit/sortable';
+import { Portal } from './Portal';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -319,7 +320,10 @@ function CategoryCombobox({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 320 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Filter categories based on search
   const filteredCategories = PRODUCT_CATEGORIES.filter(cat =>
@@ -334,10 +338,25 @@ function CategoryCombobox({
     return acc;
   }, {} as Record<string, string[]>);
 
+  // Update dropdown position when opening
+  const updateDropdownPosition = () => {
+    if (inputRef.current) {
+      const rect = inputRef.current.getBoundingClientRect();
+      setDropdownPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: Math.max(320, rect.width),
+      });
+    }
+  };
+
   // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const clickedInsideContainer = containerRef.current?.contains(target);
+      const clickedInsideDropdown = dropdownRef.current?.contains(target);
+      if (!clickedInsideContainer && !clickedInsideDropdown) {
         setIsOpen(false);
       }
     };
@@ -345,33 +364,49 @@ function CategoryCombobox({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Update position on scroll/resize
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleUpdate = () => updateDropdownPosition();
+    window.addEventListener('scroll', handleUpdate, true);
+    window.addEventListener('resize', handleUpdate);
+    return () => {
+      window.removeEventListener('scroll', handleUpdate, true);
+      window.removeEventListener('resize', handleUpdate);
+    };
+  }, [isOpen]);
+
   const handleSelect = (category: string) => {
     onChange(category);
     setSearch('');
     setIsOpen(false);
   };
 
+  const handleOpen = () => {
+    updateDropdownPosition();
+    setIsOpen(true);
+    setSearch('');
+  };
+
   return (
     <div ref={containerRef} className="relative">
       <div className="relative">
         <input
+          ref={inputRef}
           type="text"
           value={isOpen ? search : value}
           onChange={(e) => {
             setSearch(e.target.value);
-            if (!isOpen) setIsOpen(true);
+            if (!isOpen) handleOpen();
           }}
-          onFocus={() => {
-            setIsOpen(true);
-            setSearch('');
-          }}
+          onFocus={handleOpen}
           className="w-full px-2 py-1.5 pr-7 text-sm rounded border border-gray-300 transition-colors"
           style={{ minWidth: '160px' }}
           placeholder="Select category"
         />
         <button
           type="button"
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={() => isOpen ? setIsOpen(false) : handleOpen()}
           className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor">
@@ -381,29 +416,40 @@ function CategoryCombobox({
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-80 max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg">
-          {Object.keys(groupedCategories).length === 0 ? (
-            <div className="px-3 py-2 text-sm text-gray-500">No matching categories</div>
-          ) : (
-            Object.entries(groupedCategories).map(([prefix, cats]) => (
-              <div key={prefix}>
-                <div className="px-3 py-1.5 text-xs font-semibold text-gray-500 bg-gray-50 sticky top-0">
-                  {prefix}
+        <Portal>
+          <div
+            ref={dropdownRef}
+            className="fixed max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg"
+            style={{
+              top: dropdownPos.top,
+              left: dropdownPos.left,
+              width: dropdownPos.width,
+              zIndex: 9999,
+            }}
+          >
+            {Object.keys(groupedCategories).length === 0 ? (
+              <div className="px-3 py-2 text-sm text-gray-500">No matching categories</div>
+            ) : (
+              Object.entries(groupedCategories).map(([prefix, cats]) => (
+                <div key={prefix}>
+                  <div className="px-3 py-1.5 text-xs font-semibold text-gray-500 bg-gray-50 sticky top-0">
+                    {prefix}
+                  </div>
+                  {cats.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => handleSelect(cat)}
+                      className={`w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors ${value === cat ? 'bg-green-50 text-green-700' : ''}`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
                 </div>
-                {cats.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => handleSelect(cat)}
-                    className={`w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 transition-colors ${value === cat ? 'bg-green-50 text-green-700' : ''}`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            ))
-          )}
-        </div>
+              ))
+            )}
+          </div>
+        </Portal>
       )}
     </div>
   );
@@ -419,7 +465,10 @@ function SupplierCombobox({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 320 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Filter suppliers based on search (matches anywhere in string)
   const filteredSuppliers = SUPPLIERS.filter(supplier =>
@@ -431,16 +480,43 @@ function SupplierCombobox({
     supplier => supplier.toLowerCase() === search.toLowerCase()
   );
 
+  // Update dropdown position when opening
+  const updateDropdownPosition = () => {
+    if (inputRef.current) {
+      const rect = inputRef.current.getBoundingClientRect();
+      setDropdownPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: Math.max(320, rect.width),
+      });
+    }
+  };
+
   // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const clickedInsideContainer = containerRef.current?.contains(target);
+      const clickedInsideDropdown = dropdownRef.current?.contains(target);
+      if (!clickedInsideContainer && !clickedInsideDropdown) {
         setIsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Update position on scroll/resize
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleUpdate = () => updateDropdownPosition();
+    window.addEventListener('scroll', handleUpdate, true);
+    window.addEventListener('resize', handleUpdate);
+    return () => {
+      window.removeEventListener('scroll', handleUpdate, true);
+      window.removeEventListener('resize', handleUpdate);
+    };
+  }, [isOpen]);
 
   const handleSelect = (supplier: string) => {
     onChange(supplier);
@@ -456,6 +532,12 @@ function SupplierCombobox({
     }
   };
 
+  const handleOpen = () => {
+    updateDropdownPosition();
+    setIsOpen(true);
+    setSearch('');
+  };
+
   // Get display value (show vendor name without V: prefix when not editing)
   const displayValue = value ? getVendorDisplayName(value) : '';
 
@@ -463,23 +545,21 @@ function SupplierCombobox({
     <div ref={containerRef} className="relative">
       <div className="relative">
         <input
+          ref={inputRef}
           type="text"
           value={isOpen ? search : displayValue}
           onChange={(e) => {
             setSearch(e.target.value);
-            if (!isOpen) setIsOpen(true);
+            if (!isOpen) handleOpen();
           }}
-          onFocus={() => {
-            setIsOpen(true);
-            setSearch('');
-          }}
+          onFocus={handleOpen}
           className="w-full px-2 py-1.5 pr-7 text-sm rounded border border-gray-300 transition-colors"
           style={{ minWidth: '120px' }}
           placeholder="Select vendor"
         />
         <button
           type="button"
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={() => isOpen ? setIsOpen(false) : handleOpen()}
           className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} viewBox="0 0 20 20" fill="currentColor">
@@ -489,47 +569,58 @@ function SupplierCombobox({
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-80 max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg">
-          {/* Add new vendor option */}
-          {search.trim() && !exactMatch && (
-            <button
-              type="button"
-              onClick={handleAddNew}
-              className="w-full text-left px-3 py-2 text-sm hover:bg-purple-50 transition-colors border-b border-gray-200 flex items-center gap-2"
-              style={{ color: '#7c3aed' }}
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
-              </svg>
-              Add &quot;{search.trim()}&quot; as new vendor
-            </button>
-          )}
+        <Portal>
+          <div
+            ref={dropdownRef}
+            className="fixed max-h-64 overflow-y-auto bg-white border border-gray-300 rounded-md shadow-lg"
+            style={{
+              top: dropdownPos.top,
+              left: dropdownPos.left,
+              width: dropdownPos.width,
+              zIndex: 9999,
+            }}
+          >
+            {/* Add new vendor option */}
+            {search.trim() && !exactMatch && (
+              <button
+                type="button"
+                onClick={handleAddNew}
+                className="w-full text-left px-3 py-2 text-sm hover:bg-purple-50 transition-colors border-b border-gray-200 flex items-center gap-2"
+                style={{ color: '#7c3aed' }}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+                </svg>
+                Add &quot;{search.trim()}&quot; as new vendor
+              </button>
+            )}
 
-          {/* Filtered suppliers list */}
-          {filteredSuppliers.length === 0 && !search.trim() ? (
-            <div className="px-3 py-2 text-sm text-gray-500">Start typing to search suppliers</div>
-          ) : filteredSuppliers.length === 0 ? (
-            <div className="px-3 py-2 text-sm text-gray-500">No matching suppliers</div>
-          ) : (
-            filteredSuppliers.map((supplier) => {
-              const vendorId = supplier.match(/^V:(\d+)/)?.[1] || '';
-              const vendorName = getVendorDisplayName(supplier);
-              return (
-                <button
-                  key={supplier}
-                  type="button"
-                  onClick={() => handleSelect(supplier)}
-                  className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-100 transition-colors flex items-center justify-between ${value === supplier ? 'bg-green-50' : ''}`}
-                >
-                  <span className={value === supplier ? 'text-green-700 font-medium' : 'text-gray-700'}>
-                    {vendorName}
-                  </span>
-                  <span className="text-xs text-gray-400 font-mono">V:{vendorId}</span>
-                </button>
-              );
-            })
-          )}
-        </div>
+            {/* Filtered suppliers list */}
+            {filteredSuppliers.length === 0 && !search.trim() ? (
+              <div className="px-3 py-2 text-sm text-gray-500">Start typing to search suppliers</div>
+            ) : filteredSuppliers.length === 0 ? (
+              <div className="px-3 py-2 text-sm text-gray-500">No matching suppliers</div>
+            ) : (
+              filteredSuppliers.map((supplier) => {
+                const vendorId = supplier.match(/^V:(\d+)/)?.[1] || '';
+                const vendorName = getVendorDisplayName(supplier);
+                return (
+                  <button
+                    key={supplier}
+                    type="button"
+                    onClick={() => handleSelect(supplier)}
+                    className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-100 transition-colors flex items-center justify-between ${value === supplier ? 'bg-green-50' : ''}`}
+                  >
+                    <span className={value === supplier ? 'text-green-700 font-medium' : 'text-gray-700'}>
+                      {vendorName}
+                    </span>
+                    <span className="text-xs text-gray-400 font-mono">V:{vendorId}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </Portal>
       )}
     </div>
   );
