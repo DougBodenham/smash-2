@@ -17,6 +17,8 @@ import {
 } from '@/data/scheduleStore';
 import { hasLineItemPO, getPOForLineItem } from '@/data/poStore';
 import { POPreviewModal } from './POPreviewModal';
+import { SortableList, SortableRow, DragHandle, DragHandleCell } from './dnd';
+import { arrayMove } from '@dnd-kit/sortable';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -1122,6 +1124,14 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
     });
   };
 
+  // Handle drag and drop reorder
+  const handleDragReorder = (oldIndex: number, newIndex: number) => {
+    setQuoteData((prev) => {
+      const newRows = arrayMove(prev.rows, oldIndex, newIndex);
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+  };
+
   // Toggle collapse state for a heading
   const toggleHeadingCollapse = (headingId: string) => {
     setCollapsedHeadings(prev => {
@@ -1708,6 +1718,10 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                 <th style={{ width: '40px', minWidth: '40px' }}></th>
               </tr>
             </thead>
+            <SortableList
+              items={quoteData.rows}
+              onReorder={handleDragReorder}
+            >
             <tbody>
               {quoteData.rows.map((row, index) => {
                 const isFirst = index === 0;
@@ -1719,47 +1733,49 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                   const sectionItemCount = countSectionItems(index);
                   const shouldFocus = focusRowId === row.id;
                   return (
-                    <tr key={row.id} className="group">
-                      <td className="py-2 px-1 align-middle" style={{ backgroundColor: '#285742' }}>
-                        <div className="flex flex-col gap-0.5">
-                          {/* Collapse/Expand toggle - always visible */}
-                          <button
-                            type="button"
-                            onClick={() => toggleHeadingCollapse(row.id)}
-                            className="p-0.5 text-white/80 hover:text-white transition-colors"
-                            title={isCollapsed ? 'Expand section' : 'Collapse section'}
+                    <SortableRow key={row.id} id={row.id} className="group">
+                      <DragHandleCell
+                        className="py-2 px-1 align-middle"
+                        style={{ backgroundColor: '#285742' }}
+                        variant="dark"
+                      >
+                        {/* Collapse/Expand toggle - always visible */}
+                        <button
+                          type="button"
+                          onClick={() => toggleHeadingCollapse(row.id)}
+                          className="p-0.5 text-white/80 hover:text-white transition-colors"
+                          title={isCollapsed ? 'Expand section' : 'Collapse section'}
+                        >
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            className={`h-4 w-4 transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`}
+                            viewBox="0 0 20 20"
+                            fill="currentColor"
                           >
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              className={`h-4 w-4 transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`}
-                              viewBox="0 0 20 20"
-                              fill="currentColor"
-                            >
-                              <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                            </svg>
+                            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+                          </svg>
+                        </button>
+                        {/* Insert menu */}
+                        <InsertMenu
+                          rowId={row.id}
+                          index={index}
+                          isOpen={insertMenuOpenFor === row.id}
+                          onToggle={setInsertMenuOpenFor}
+                          onInsertHeading={insertHeadingBelow}
+                          onInsertSubheading={insertSubheadingBelow}
+                          onInsertLineItem={insertLineItemBelow}
+                          variant="dark"
+                        />
+                        {/* Move controls - show on hover */}
+                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
                           </button>
-                          {/* Insert menu */}
-                          <InsertMenu
-                            rowId={row.id}
-                            index={index}
-                            isOpen={insertMenuOpenFor === row.id}
-                            onToggle={setInsertMenuOpenFor}
-                            onInsertHeading={insertHeadingBelow}
-                            onInsertSubheading={insertSubheadingBelow}
-                            onInsertLineItem={insertLineItemBelow}
-                            variant="dark"
-                          />
-                          {/* Move controls - show on hover */}
-                          <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
-                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
-                            </button>
-                            <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
-                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
-                            </button>
-                          </div>
+                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                          </button>
                         </div>
-                      </td>
+                      </DragHandleCell>
                       <td className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <input
                           type="text"
@@ -1791,7 +1807,7 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
                         </button>
                       </td>
-                    </tr>
+                    </SortableRow>
                   );
                 }
 
@@ -1801,31 +1817,33 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                   if (isRowHidden(index)) return null;
                   const shouldFocus = focusRowId === row.id;
                   return (
-                    <tr key={row.id} className="group">
-                      <td className="py-2 px-1 align-middle" style={{ backgroundColor: '#e4e4ce' }}>
-                        <div className="flex flex-col gap-0.5">
-                          {/* Insert menu */}
-                          <InsertMenu
-                            rowId={row.id}
-                            index={index}
-                            isOpen={insertMenuOpenFor === row.id}
-                            onToggle={setInsertMenuOpenFor}
-                            onInsertHeading={insertHeadingBelow}
-                            onInsertSubheading={insertSubheadingBelow}
-                            onInsertLineItem={insertLineItemBelow}
-                            variant="cream"
-                          />
-                          {/* Move controls - show on hover */}
-                          <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
-                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
-                            </button>
-                            <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
-                              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
-                            </button>
-                          </div>
+                    <SortableRow key={row.id} id={row.id} className="group">
+                      <DragHandleCell
+                        className="py-2 px-1 align-middle"
+                        style={{ backgroundColor: '#e4e4ce' }}
+                        variant="cream"
+                      >
+                        {/* Insert menu */}
+                        <InsertMenu
+                          rowId={row.id}
+                          index={index}
+                          isOpen={insertMenuOpenFor === row.id}
+                          onToggle={setInsertMenuOpenFor}
+                          onInsertHeading={insertHeadingBelow}
+                          onInsertSubheading={insertSubheadingBelow}
+                          onInsertLineItem={insertLineItemBelow}
+                          variant="cream"
+                        />
+                        {/* Move controls - show on hover */}
+                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                          </button>
+                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                          </button>
                         </div>
-                      </td>
+                      </DragHandleCell>
                       <td colSpan={27} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
@@ -1842,7 +1860,7 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
                         </button>
                       </td>
-                    </tr>
+                    </SortableRow>
                   );
                 }
 
@@ -1868,38 +1886,40 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                 const shouldFocusItem = focusRowId === item.id;
 
                 return (
-                  <tr
+                  <SortableRow
                     key={item.id}
+                    id={item.id}
                     className="group transition-colors rounded-lg"
                     style={{ backgroundColor: 'white' }}
                     onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f9fafb'}
                     onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'white'}
                   >
                     {/* Reorder controls and insert menu */}
-                    <td className="py-3 px-1 align-middle">
-                      <div className="flex flex-col gap-0.5">
-                        {/* Insert menu */}
-                        <InsertMenu
-                          rowId={item.id}
-                          index={index}
-                          isOpen={insertMenuOpenFor === item.id}
-                          onToggle={setInsertMenuOpenFor}
-                          onInsertHeading={insertHeadingBelow}
-                          onInsertSubheading={insertSubheadingBelow}
-                          onInsertLineItem={insertLineItemBelow}
-                          variant="light"
-                        />
-                        {/* Move controls - show on hover */}
-                        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move up">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
-                          </button>
-                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move down">
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
-                          </button>
-                        </div>
+                    <DragHandleCell
+                      className="py-3 px-1 align-middle"
+                      variant="light"
+                    >
+                      {/* Insert menu */}
+                      <InsertMenu
+                        rowId={item.id}
+                        index={index}
+                        isOpen={insertMenuOpenFor === item.id}
+                        onToggle={setInsertMenuOpenFor}
+                        onInsertHeading={insertHeadingBelow}
+                        onInsertSubheading={insertSubheadingBelow}
+                        onInsertLineItem={insertLineItemBelow}
+                        variant="light"
+                      />
+                      {/* Move controls - show on hover */}
+                      <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move up">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
+                        </button>
+                        <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors" title="Move down">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
+                        </button>
                       </div>
-                    </td>
+                    </DragHandleCell>
                     {/* PO Checkbox */}
                     <td className="py-3 px-1 align-middle text-center">
                       {hasLineItemPO(item.id) ? (
@@ -2118,10 +2138,11 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                         </button>
                       </div>
                     </td>
-                  </tr>
+                  </SortableRow>
                 );
               })}
             </tbody>
+            </SortableList>
           </table>
         </div>
 
