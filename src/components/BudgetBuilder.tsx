@@ -1,9 +1,13 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { getBudgetById, mockBudgets } from '@/data/mockBudgets';
-import { mockProjects } from '@/data/mockProjects';
+import { useRouter } from 'next/navigation';
+import { useBudget, useSaveBudget, useCreateBudget, type SaveStatus } from '@/hooks/useBudgets';
+import { useProject } from '@/hooks/useProjects';
+import { exportBudgetToPDF } from './BudgetPDF';
+import { exportBudgetToExcel } from './BudgetExcel';
+import type { BudgetType } from '@/types/budget';
 import { TYPOLOGY_STANDARDS, searchTypologies, type TypologyStandard } from '@/config/typologyStandards';
 import { PRODUCT_CATEGORIES } from '@/config/categories';
 import {
@@ -702,18 +706,140 @@ function SummaryCards({ budget }: { budget: Budget }) {
   );
 }
 
+// Save Status Indicator Component
+function SaveStatusIndicator({ status }: { status: SaveStatus }) {
+  if (status === 'idle') return null;
+
+  const statusConfig = {
+    saving: { text: 'Saving...', color: 'text-gray-500', icon: (
+      <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+      </svg>
+    )},
+    saved: { text: 'Saved', color: 'text-green-600', icon: (
+      <svg className="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+      </svg>
+    )},
+    error: { text: 'Save failed', color: 'text-red-600', icon: (
+      <svg className="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+      </svg>
+    )},
+  };
+
+  const config = statusConfig[status];
+
+  return (
+    <div className={`flex items-center gap-1.5 text-sm ${config.color}`}>
+      {config.icon}
+      <span>{config.text}</span>
+    </div>
+  );
+}
+
+// Helper to parse "new-" prefixed budget IDs
+function parseNewBudgetId(budgetId: string): { isNew: boolean; budgetType: BudgetType; projectId: string } | null {
+  if (budgetId.startsWith('new-standard-')) {
+    return {
+      isNew: true,
+      budgetType: 'standard',
+      projectId: budgetId.replace('new-standard-', ''),
+    };
+  }
+  if (budgetId.startsWith('new-multifloor-')) {
+    return {
+      isNew: true,
+      budgetType: 'multi-floor',
+      projectId: budgetId.replace('new-multifloor-', ''),
+    };
+  }
+  return null;
+}
+
 // Main BudgetBuilder Component
 export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
-  const [budget, setBudget] = useState<Budget | null>(null);
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const newBudgetInfo = parseNewBudgetId(budgetId);
+  const isCreatingNew = !!newBudgetInfo;
 
+  // Only fetch existing budget if not creating new
+  const { budget: loadedBudget, loading: budgetLoading, error: budgetError } = useBudget(
+    isCreatingNew ? '' : budgetId
+  );
+
+  // For new budgets, we need the project info from the parsed projectId
+  const projectIdForFetch = isCreatingNew ? newBudgetInfo.projectId : (loadedBudget?.projectId || '');
+  const { project, loading: projectLoading } = useProject(projectIdForFetch);
+
+  const { saveBudget, saveStatus } = useSaveBudget();
+  const { createBudget, loading: createLoading, error: createError } = useCreateBudget();
+
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const budgetRef = useRef<Budget | null>(null);
+  const hasCreatedRef = useRef(false);
+
+  // Handle new budget creation
   useEffect(() => {
-    const loadedBudget = getBudgetById(budgetId);
-    if (loadedBudget) {
-      setBudget({ ...loadedBudget });
+    if (isCreatingNew && !hasCreatedRef.current && project && !isCreating) {
+      hasCreatedRef.current = true;
+      setIsCreating(true);
+
+      console.log('Creating new budget:', {
+        projectId: newBudgetInfo.projectId,
+        budgetType: newBudgetInfo.budgetType,
+        projectName: project.projectName,
+      });
+
+      createBudget({
+        projectId: newBudgetInfo.projectId,
+        name: `${project.projectName} - Budget`,
+        budgetType: newBudgetInfo.budgetType,
+        currency: 'GBP',
+        headCount: 0,
+        areaSqFt: 0,
+      }).then((newBudgetId) => {
+        if (newBudgetId) {
+          console.log('Budget created, redirecting to:', newBudgetId);
+          router.replace(`/budget/${newBudgetId}`);
+        } else {
+          console.error('Failed to create budget');
+          setIsCreating(false);
+        }
+      });
     }
-    setLoading(false);
-  }, [budgetId]);
+  }, [isCreatingNew, newBudgetInfo, project, isCreating, createBudget, router]);
+
+  // Initialize budget from loaded data (for existing budgets)
+  useEffect(() => {
+    if (loadedBudget && !budget && !isCreatingNew) {
+      setBudget({ ...loadedBudget });
+      budgetRef.current = { ...loadedBudget };
+    }
+  }, [loadedBudget, budget, isCreatingNew]);
+
+  // Auto-save when budget changes
+  const triggerAutoSave = useCallback((updatedBudget: Budget) => {
+    budgetRef.current = updatedBudget;
+    saveBudget(updatedBudget);
+  }, [saveBudget]);
+
+  // Show loading for new budget creation
+  if (isCreatingNew || isCreating || createLoading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4">
+        <div className="bg-white rounded-lg shadow-sm p-8 text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-700 mx-auto mb-4"></div>
+          <h2 className="text-lg font-semibold text-gray-800 mb-2">Creating Budget...</h2>
+          <p className="text-gray-600">Setting up your new {newBudgetInfo?.budgetType === 'multi-floor' ? 'multi-floor' : 'standard'} budget</p>
+        </div>
+      </div>
+    );
+  }
+
+  const loading = budgetLoading || projectLoading;
 
   if (loading) {
     return (
@@ -726,12 +852,12 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
     );
   }
 
-  if (!budget) {
+  if (createError) {
     return (
       <div className="max-w-7xl mx-auto px-4">
         <div className="bg-white rounded-lg shadow-sm p-8 text-center">
-          <h2 className="text-xl font-semibold text-gray-800 mb-2">Budget Not Found</h2>
-          <p className="text-gray-600 mb-4">The requested budget could not be found.</p>
+          <h2 className="text-xl font-semibold text-red-800 mb-2">Failed to Create Budget</h2>
+          <p className="text-gray-600 mb-4">{createError}</p>
           <Link href="/" className="text-green-700 hover:text-green-800">
             ← Back to Dashboard
           </Link>
@@ -740,10 +866,27 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
     );
   }
 
-  const project = mockProjects.find((p) => p.id === budget.projectId);
+  if (budgetError || !budget) {
+    return (
+      <div className="max-w-7xl mx-auto px-4">
+        <div className="bg-white rounded-lg shadow-sm p-8 text-center">
+          <h2 className="text-xl font-semibold text-gray-800 mb-2">Budget Not Found</h2>
+          <p className="text-gray-600 mb-4">{budgetError || 'The requested budget could not be found.'}</p>
+          <Link href="/" className="text-green-700 hover:text-green-800">
+            ← Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const updateBudget = (updates: Partial<Budget>) => {
-    setBudget((prev) => prev ? { ...prev, ...updates } : null);
+    setBudget((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, ...updates };
+      triggerAutoSave(updated);
+      return updated;
+    });
   };
 
   const updateSection = (sectionIndex: number, updates: Partial<BudgetSection>) => {
@@ -751,7 +894,12 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       if (!prev) return null;
       const newSections = [...prev.sections];
       newSections[sectionIndex] = { ...newSections[sectionIndex], ...updates };
-      return { ...prev, sections: newSections };
+      const updated = { ...prev, sections: newSections };
+      // Only auto-save for non-collapse changes
+      if (!('isCollapsed' in updates)) {
+        triggerAutoSave(updated);
+      }
+      return updated;
     });
   };
 
@@ -762,7 +910,9 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       const newItems = [...newSections[sectionIndex].items];
       newItems[itemIndex] = { ...newItems[itemIndex], ...updates };
       newSections[sectionIndex] = { ...newSections[sectionIndex], items: newItems };
-      return { ...prev, sections: newSections };
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
@@ -773,7 +923,9 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       const newItems = [...newSections[sectionIndex].items];
       newItems.splice(itemIndex, 1);
       newSections[sectionIndex] = { ...newSections[sectionIndex], items: newItems };
-      return { ...prev, sections: newSections };
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
@@ -782,11 +934,13 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       if (!prev) return null;
       const newSections = [...prev.sections];
       const originalItem = newSections[sectionIndex].items[itemIndex];
-      const newItem = { ...originalItem, id: `item-${Date.now()}` };
+      const newItem = { ...originalItem, id: crypto.randomUUID() };
       const newItems = [...newSections[sectionIndex].items];
       newItems.splice(itemIndex + 1, 0, newItem);
       newSections[sectionIndex] = { ...newSections[sectionIndex], items: newItems };
-      return { ...prev, sections: newSections };
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
@@ -794,7 +948,7 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
     setBudget((prev) => {
       if (!prev) return null;
       const newSections = [...prev.sections];
-      const newItem = createEmptyBudgetItem(`item-${Date.now()}`);
+      const newItem = createEmptyBudgetItem(crypto.randomUUID());
       if (prev.type === 'multi-floor' && prev.floors) {
         newItem.floorQuantities = {};
         prev.floors.forEach((floor) => {
@@ -806,15 +960,19 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
         ...newSections[sectionIndex],
         items: [...newSections[sectionIndex].items, newItem],
       };
-      return { ...prev, sections: newSections };
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
   const addSection = () => {
     setBudget((prev) => {
       if (!prev) return null;
-      const newSection = createEmptySection(`section-${Date.now()}`, `Section ${prev.sections.length + 1}`);
-      return { ...prev, sections: [...prev.sections, newSection] };
+      const newSection = createEmptySection(crypto.randomUUID(), `Section ${prev.sections.length + 1}`);
+      const updated = { ...prev, sections: [...prev.sections, newSection] };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
@@ -823,7 +981,9 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       if (!prev) return null;
       const newSections = [...prev.sections];
       newSections.splice(sectionIndex, 1);
-      return { ...prev, sections: newSections };
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
@@ -845,7 +1005,9 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
           floorQuantities: { ...item.floorQuantities, [newFloor.id]: 0 },
         })),
       }));
-      return { ...prev, floors: newFloors, sections: newSections };
+      const updated = { ...prev, floors: newFloors, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
     });
   };
 
@@ -853,15 +1015,20 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
     <div className="max-w-7xl mx-auto px-4">
       {/* Header */}
       <div className="mb-6">
-        <Link
-          href={`/project/${budget.projectId}`}
-          className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-800 mb-4"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
-          </svg>
-          Back to Project
-        </Link>
+        {/* Breadcrumb Navigation */}
+        <div className="flex items-center gap-2 text-sm text-gray-600 mb-4">
+          <Link href="/" className="hover:text-gray-800">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
+            </svg>
+          </Link>
+          <span className="text-gray-400">/</span>
+          <Link href={`/project/${budget.projectId}`} className="hover:text-gray-800">
+            {project?.projectName || 'Project'}
+          </Link>
+          <span className="text-gray-400">/</span>
+          <span className="text-gray-800 font-medium">{budget.title}</span>
+        </div>
 
         <div className="flex items-start justify-between">
           <div>
@@ -905,6 +1072,27 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
                 </span>
               )}
             </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <SaveStatusIndicator status={saveStatus} />
+            <button
+              onClick={() => exportBudgetToExcel(budget, project?.projectName, project?.clientName)}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm font-medium"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M3 4a1 1 0 011-1h12a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm0 5a1 1 0 011-1h12a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1V9zm0 5a1 1 0 011-1h12a1 1 0 011 1v2a1 1 0 01-1 1H4a1 1 0 01-1-1v-2z" clipRule="evenodd" />
+              </svg>
+              Export Excel
+            </button>
+            <button
+              onClick={() => exportBudgetToPDF(budget, project?.projectName, project?.clientName)}
+              className="flex items-center gap-2 px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors text-sm font-medium"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm5 6a1 1 0 10-2 0v3.586l-1.293-1.293a1 1 0 10-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V8z" clipRule="evenodd" />
+              </svg>
+              Export PDF
+            </button>
           </div>
         </div>
       </div>
