@@ -30,7 +30,8 @@ interface QuoteFormProps {
   jobId?: string; // If provided, works with a specific job's quote in Supabase
 }
 
-const generateId = () => Math.random().toString(36).substring(2, 9);
+// Generate proper UUIDs for line items to match database format
+const generateId = () => crypto.randomUUID();
 
 const emptyHeading = (): HeadingRow => ({
   id: generateId(),
@@ -1163,10 +1164,29 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
 
   // Initialize from Supabase when jobId is provided
   useEffect(() => {
+    console.log('[QuoteForm] Init effect:', {
+      jobId,
+      quoteLoading,
+      isInitialized,
+      hasSupabaseQuote: !!supabaseQuote,
+      supabaseQuoteId: supabaseQuote?.id,
+      supabaseLineItemsCount: supabaseLineItems?.length || 0,
+    });
+
     if (jobId && !quoteLoading && !isInitialized) {
       if (supabaseQuote && supabaseLineItems.length > 0) {
         // Load from Supabase
+        console.log('[QuoteForm] Loading from Supabase:', {
+          quoteId: supabaseQuote.id,
+          quoteRef: supabaseQuote.quoteReference,
+          lineItemCount: supabaseLineItems.length,
+          lineItemTypes: supabaseLineItems.map(li => li.rowType),
+        });
         const rows = convertFromSupabase(supabaseLineItems);
+        console.log('[QuoteForm] Converted rows:', {
+          count: rows.length,
+          types: rows.map(r => r.type),
+        });
         setQuoteData((prev) => ({
           ...prev,
           clientName,
@@ -1176,8 +1196,24 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
           rows: rows.length > 0 ? rows : [emptyLineItem()],
         }));
         setQuoteId(supabaseQuote.id);
+      } else if (supabaseQuote && supabaseLineItems.length === 0) {
+        // Quote exists but no line items
+        console.log('[QuoteForm] Quote exists but no line items:', {
+          quoteId: supabaseQuote.id,
+          quoteRef: supabaseQuote.quoteReference,
+        });
+        setQuoteData((prev) => ({
+          ...prev,
+          clientName,
+          projectName,
+          referenceNumber: supabaseQuote.quoteReference,
+          sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
+          rows: [emptyLineItem()],
+        }));
+        setQuoteId(supabaseQuote.id);
       } else {
         // No existing quote - start fresh
+        console.log('[QuoteForm] No existing quote, starting fresh');
         setQuoteData((prev) => ({
           ...prev,
           clientName,

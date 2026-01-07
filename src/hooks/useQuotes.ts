@@ -131,7 +131,10 @@ export function useQuoteForJob(jobId: string | null) {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const fetchQuote = useCallback(async () => {
+    console.log('[useQuoteForJob] fetchQuote called with jobId:', jobId);
+
     if (!jobId) {
+      console.log('[useQuoteForJob] No jobId, clearing state');
       setQuote(null);
       setLineItems([]);
       setLoading(false);
@@ -143,12 +146,21 @@ export function useQuoteForJob(jobId: string | null) {
 
     try {
       // First, try to find existing current quote for this job
+      console.log('[useQuoteForJob] Fetching quote for job_id:', jobId);
       const { data: existingQuote, error: quoteError } = await supabase
         .from('quotes')
         .select('*')
         .eq('job_id', jobId)
         .eq('is_current', true)
         .single();
+
+      console.log('[useQuoteForJob] Quote query result:', {
+        found: !!existingQuote,
+        quoteId: existingQuote?.id,
+        quoteRef: existingQuote?.quote_reference,
+        error: quoteError?.message,
+        errorCode: quoteError?.code,
+      });
 
       if (quoteError && quoteError.code !== 'PGRST116') {
         // PGRST116 = not found, which is OK
@@ -179,11 +191,22 @@ export function useQuoteForJob(jobId: string | null) {
         setQuote(transformed);
 
         // Fetch line items for this quote
+        console.log('[useQuoteForJob] Fetching line items for quote_id:', existingQuote.id);
         const { data: lineItemsData, error: lineItemsError } = await supabase
           .from('line_items')
           .select('*')
           .eq('quote_id', existingQuote.id)
           .order('sort_order');
+
+        console.log('[useQuoteForJob] Line items query result:', {
+          count: lineItemsData?.length || 0,
+          error: lineItemsError?.message,
+          firstItem: lineItemsData?.[0] ? {
+            id: lineItemsData[0].id,
+            quote_id: lineItemsData[0].quote_id,
+            row_type: lineItemsData[0].row_type,
+          } : null,
+        });
 
         if (lineItemsError) throw lineItemsError;
 
@@ -222,14 +245,16 @@ export function useQuoteForJob(jobId: string | null) {
           sortOrder: li.sort_order,
         }));
 
+        console.log('[useQuoteForJob] Setting lineItems, count:', transformedItems.length);
         setLineItems(transformedItems);
       } else {
         // No existing quote - will create on first save
+        console.log('[useQuoteForJob] No existing quote found for job');
         setQuote(null);
         setLineItems([]);
       }
     } catch (err) {
-      console.error('Error fetching quote:', err);
+      console.error('[useQuoteForJob] Error fetching quote:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch quote');
     } finally {
       setLoading(false);
@@ -355,57 +380,76 @@ export function useSaveLineItems() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Helper to check if string is a valid UUID
+  const isValidUUID = (str: string) => {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    return uuidRegex.test(str);
+  };
+
   // Save a single line item (upsert)
   const saveLineItem = async (
     quoteId: string,
     item: Partial<QuoteLineItem> & { id: string }
   ): Promise<boolean> => {
     try {
+      // Generate UUID if the item ID is not a valid UUID
+      const itemId = isValidUUID(item.id) ? item.id : crypto.randomUUID();
+
       const dbItem: Record<string, unknown> = {
-        id: item.id,
+        id: itemId,
         quote_id: quoteId,
       };
 
       if (item.rowType !== undefined) dbItem.row_type = item.rowType;
-      if (item.jobNumber !== undefined) dbItem.job_number = item.jobNumber;
-      if (item.description !== undefined) dbItem.description = item.description;
-      if (item.productCode !== undefined) dbItem.product_code = item.productCode;
-      if (item.vendorId !== undefined) dbItem.vendor_id = item.vendorId;
-      if (item.category !== undefined) dbItem.category = item.category;
-      if (item.quantity !== undefined) dbItem.quantity = item.quantity;
-      if (item.listPrice !== undefined) dbItem.list_price = item.listPrice;
-      if (item.discountPercent !== undefined) dbItem.discount_percent = item.discountPercent;
-      if (item.netPrice !== undefined) dbItem.net_price = item.netPrice;
-      if (item.purchasingCurrency !== undefined) dbItem.purchasing_currency = item.purchasingCurrency;
-      if (item.exchangeRate !== undefined) dbItem.exchange_rate = item.exchangeRate;
-      if (item.netCost !== undefined) dbItem.net_cost = item.netCost;
-      if (item.supplierDeliveryCost !== undefined) dbItem.supplier_delivery_cost = item.supplierDeliveryCost;
-      if (item.supplierDeliveryCostGbp !== undefined) dbItem.supplier_delivery_cost_gbp = item.supplierDeliveryCostGbp;
-      if (item.marginPercent !== undefined) dbItem.margin_percent = item.marginPercent;
-      if (item.unitPrice !== undefined) dbItem.unit_price = item.unitPrice;
-      if (item.marginValue !== undefined) dbItem.margin_value = item.marginValue;
-      if (item.gpaPercent !== undefined) dbItem.gpa_percent = item.gpaPercent;
-      if (item.gpaValue !== undefined) dbItem.gpa_value = item.gpaValue;
-      if (item.totalProfit !== undefined) dbItem.total_profit = item.totalProfit;
-      if (item.revisedMarginPercent !== undefined) dbItem.revised_margin_percent = item.revisedMarginPercent;
-      if (item.opsAdminPercent !== undefined) dbItem.ops_admin_percent = item.opsAdminPercent;
-      if (item.opsAdminValue !== undefined) dbItem.ops_admin_value = item.opsAdminValue;
-      if (item.lineTotal !== undefined) dbItem.line_total = item.lineTotal;
-      if (item.productImageUrl !== undefined) dbItem.product_image_url = item.productImageUrl;
-      if (item.fabricImageUrl !== undefined) dbItem.fabric_image_url = item.fabricImageUrl;
-      if (item.opsComplete !== undefined) dbItem.ops_complete = item.opsComplete;
-      if (item.poReference !== undefined) dbItem.po_reference = item.poReference;
-      if (item.sortOrder !== undefined) dbItem.sort_order = item.sortOrder;
+      if (item.jobNumber !== undefined) dbItem.job_number = item.jobNumber || null;
+      if (item.description !== undefined) dbItem.description = item.description || null;
+      if (item.productCode !== undefined) dbItem.product_code = item.productCode || null;
+      if (item.vendorId !== undefined) dbItem.vendor_id = item.vendorId && isValidUUID(item.vendorId) ? item.vendorId : null;
+      if (item.category !== undefined) dbItem.category = item.category || null;
+      if (item.quantity !== undefined) dbItem.quantity = typeof item.quantity === 'number' ? item.quantity : 1;
+      if (item.listPrice !== undefined) dbItem.list_price = typeof item.listPrice === 'number' ? item.listPrice : 0;
+      if (item.discountPercent !== undefined) dbItem.discount_percent = typeof item.discountPercent === 'number' ? item.discountPercent : 0;
+      if (item.netPrice !== undefined) dbItem.net_price = typeof item.netPrice === 'number' ? item.netPrice : 0;
+      if (item.purchasingCurrency !== undefined) dbItem.purchasing_currency = item.purchasingCurrency || 'GBP';
+      if (item.exchangeRate !== undefined) dbItem.exchange_rate = typeof item.exchangeRate === 'number' ? item.exchangeRate : 1;
+      if (item.netCost !== undefined) dbItem.net_cost = typeof item.netCost === 'number' ? item.netCost : 0;
+      if (item.supplierDeliveryCost !== undefined) dbItem.supplier_delivery_cost = typeof item.supplierDeliveryCost === 'number' ? item.supplierDeliveryCost : 0;
+      if (item.supplierDeliveryCostGbp !== undefined) dbItem.supplier_delivery_cost_gbp = typeof item.supplierDeliveryCostGbp === 'number' ? item.supplierDeliveryCostGbp : 0;
+      if (item.marginPercent !== undefined) dbItem.margin_percent = typeof item.marginPercent === 'number' ? item.marginPercent : 0;
+      if (item.unitPrice !== undefined) dbItem.unit_price = typeof item.unitPrice === 'number' ? item.unitPrice : 0;
+      if (item.marginValue !== undefined) dbItem.margin_value = typeof item.marginValue === 'number' ? item.marginValue : 0;
+      if (item.gpaPercent !== undefined) dbItem.gpa_percent = typeof item.gpaPercent === 'number' ? item.gpaPercent : 0;
+      if (item.gpaValue !== undefined) dbItem.gpa_value = typeof item.gpaValue === 'number' ? item.gpaValue : 0;
+      if (item.totalProfit !== undefined) dbItem.total_profit = typeof item.totalProfit === 'number' ? item.totalProfit : 0;
+      if (item.revisedMarginPercent !== undefined) dbItem.revised_margin_percent = typeof item.revisedMarginPercent === 'number' ? item.revisedMarginPercent : 0;
+      if (item.opsAdminPercent !== undefined) dbItem.ops_admin_percent = typeof item.opsAdminPercent === 'number' ? item.opsAdminPercent : 0;
+      if (item.opsAdminValue !== undefined) dbItem.ops_admin_value = typeof item.opsAdminValue === 'number' ? item.opsAdminValue : 0;
+      if (item.lineTotal !== undefined) dbItem.line_total = typeof item.lineTotal === 'number' ? item.lineTotal : 0;
+      if (item.productImageUrl !== undefined) dbItem.product_image_url = item.productImageUrl || null;
+      if (item.fabricImageUrl !== undefined) dbItem.fabric_image_url = item.fabricImageUrl || null;
+      if (item.opsComplete !== undefined) dbItem.ops_complete = typeof item.opsComplete === 'boolean' ? item.opsComplete : false;
+      if (item.poReference !== undefined) dbItem.po_reference = item.poReference || null;
+      if (item.sortOrder !== undefined) dbItem.sort_order = typeof item.sortOrder === 'number' ? item.sortOrder : 0;
+
+      console.log('[saveLineItem] Saving:', { quoteId, itemId, rowType: item.rowType });
 
       const { error: upsertError } = await supabase
         .from('line_items')
         .upsert(dbItem, { onConflict: 'id' });
 
-      if (upsertError) throw upsertError;
+      if (upsertError) {
+        console.error('[saveLineItem] Supabase error:', {
+          message: upsertError.message,
+          details: upsertError.details,
+          hint: upsertError.hint,
+          code: upsertError.code,
+        });
+        throw upsertError;
+      }
 
       return true;
     } catch (err) {
-      console.error('Error saving line item:', err);
+      console.error('[saveLineItem] Error:', err);
       return false;
     }
   };
@@ -418,54 +462,140 @@ export function useSaveLineItems() {
     setLoading(true);
     setError(null);
 
+    // Validate inputs
+    if (!quoteId) {
+      console.error('[saveAllLineItems] No quoteId provided');
+      setError('No quote ID provided');
+      setLoading(false);
+      return false;
+    }
+
+    if (!items || items.length === 0) {
+      console.log('[saveAllLineItems] No items to save');
+      setLoading(false);
+      return true;
+    }
+
+    console.log('[saveAllLineItems] Starting save:', {
+      quoteId,
+      itemCount: items.length,
+      itemIds: items.map(i => ({ id: i.id, isValidUUID: isValidUUID(i.id) })),
+    });
+
     try {
+      // First, get existing line items for this quote to check what already exists
+      const { data: existingItems } = await supabase
+        .from('line_items')
+        .select('id')
+        .eq('quote_id', quoteId);
+
+      const existingIds = new Set((existingItems || []).map(item => item.id));
+      console.log('[saveAllLineItems] Existing items in DB:', {
+        count: existingIds.size,
+        ids: Array.from(existingIds),
+      });
+
       // Convert to database format
-      const dbItems = items.map((item, index) => ({
-        id: item.id,
-        quote_id: quoteId,
-        row_type: item.rowType,
-        job_number: item.jobNumber,
-        description: item.description,
-        product_code: item.productCode,
-        vendor_id: item.vendorId,
-        category: item.category,
-        quantity: item.quantity,
-        list_price: item.listPrice,
-        discount_percent: item.discountPercent,
-        net_price: item.netPrice,
-        purchasing_currency: item.purchasingCurrency,
-        exchange_rate: item.exchangeRate,
-        net_cost: item.netCost,
-        supplier_delivery_cost: item.supplierDeliveryCost,
-        supplier_delivery_cost_gbp: item.supplierDeliveryCostGbp,
-        margin_percent: item.marginPercent,
-        unit_price: item.unitPrice,
-        margin_value: item.marginValue,
-        gpa_percent: item.gpaPercent,
-        gpa_value: item.gpaValue,
-        total_profit: item.totalProfit,
-        revised_margin_percent: item.revisedMarginPercent,
-        ops_admin_percent: item.opsAdminPercent,
-        ops_admin_value: item.opsAdminValue,
-        line_total: item.lineTotal,
-        product_image_url: item.productImageUrl,
-        fabric_image_url: item.fabricImageUrl,
-        ops_complete: item.opsComplete,
-        po_reference: item.poReference,
-        sort_order: index, // Use array index as sort order
-      }));
+      // If the item ID is not a valid UUID, generate a new one (for new items)
+      // But we need to be careful - if the ID is already in the DB, use it
+      const dbItems = items.map((item, index) => {
+        let itemId: string;
+
+        if (isValidUUID(item.id)) {
+          // Item has a valid UUID - use it
+          itemId = item.id;
+        } else {
+          // Item has a short ID - this is a new item, generate UUID
+          // But check if maybe it somehow matches an existing pattern
+          console.log('[saveAllLineItems] Generating new UUID for item with short ID:', item.id);
+          itemId = crypto.randomUUID();
+        }
+
+        return {
+          id: itemId,
+          quote_id: quoteId,
+          row_type: item.rowType,
+          job_number: item.jobNumber || null,
+          description: item.description || null,
+          product_code: item.productCode || null,
+          vendor_id: item.vendorId && isValidUUID(item.vendorId) ? item.vendorId : null,
+          category: item.category || null,
+          quantity: typeof item.quantity === 'number' ? item.quantity : 1,
+          list_price: typeof item.listPrice === 'number' ? item.listPrice : 0,
+          discount_percent: typeof item.discountPercent === 'number' ? item.discountPercent : 0,
+          net_price: typeof item.netPrice === 'number' ? item.netPrice : 0,
+          purchasing_currency: item.purchasingCurrency || 'GBP',
+          exchange_rate: typeof item.exchangeRate === 'number' ? item.exchangeRate : 1,
+          net_cost: typeof item.netCost === 'number' ? item.netCost : 0,
+          supplier_delivery_cost: typeof item.supplierDeliveryCost === 'number' ? item.supplierDeliveryCost : 0,
+          supplier_delivery_cost_gbp: typeof item.supplierDeliveryCostGbp === 'number' ? item.supplierDeliveryCostGbp : 0,
+          margin_percent: typeof item.marginPercent === 'number' ? item.marginPercent : 0,
+          unit_price: typeof item.unitPrice === 'number' ? item.unitPrice : 0,
+          margin_value: typeof item.marginValue === 'number' ? item.marginValue : 0,
+          gpa_percent: typeof item.gpaPercent === 'number' ? item.gpaPercent : 0,
+          gpa_value: typeof item.gpaValue === 'number' ? item.gpaValue : 0,
+          total_profit: typeof item.totalProfit === 'number' ? item.totalProfit : 0,
+          revised_margin_percent: typeof item.revisedMarginPercent === 'number' ? item.revisedMarginPercent : 0,
+          ops_admin_percent: typeof item.opsAdminPercent === 'number' ? item.opsAdminPercent : 0,
+          ops_admin_value: typeof item.opsAdminValue === 'number' ? item.opsAdminValue : 0,
+          line_total: typeof item.lineTotal === 'number' ? item.lineTotal : 0,
+          product_image_url: item.productImageUrl || null,
+          fabric_image_url: item.fabricImageUrl || null,
+          ops_complete: typeof item.opsComplete === 'boolean' ? item.opsComplete : false,
+          po_reference: item.poReference || null,
+          sort_order: index, // Use array index as sort order
+        };
+      });
+
+      console.log('[saveAllLineItems] DB items prepared:', {
+        count: dbItems.length,
+        ids: dbItems.map(i => i.id),
+      });
+
+      // Find items to delete (exist in DB but not in current items)
+      const newItemIds = new Set(dbItems.map(item => item.id));
+      const idsToDelete = Array.from(existingIds).filter(id => !newItemIds.has(id));
+
+      if (idsToDelete.length > 0) {
+        console.log('[saveAllLineItems] Deleting orphaned items:', idsToDelete);
+        const { error: deleteError } = await supabase
+          .from('line_items')
+          .delete()
+          .in('id', idsToDelete);
+
+        if (deleteError) {
+          console.error('[saveAllLineItems] Error deleting orphans:', deleteError);
+        }
+      }
 
       // Upsert all items
-      const { error: upsertError } = await supabase
+      const { data, error: upsertError } = await supabase
         .from('line_items')
-        .upsert(dbItems, { onConflict: 'id' });
+        .upsert(dbItems, { onConflict: 'id' })
+        .select();
 
-      if (upsertError) throw upsertError;
+      if (upsertError) {
+        console.error('[saveAllLineItems] Supabase error:', {
+          message: upsertError.message,
+          details: upsertError.details,
+          hint: upsertError.hint,
+          code: upsertError.code,
+        });
+        throw upsertError;
+      }
+
+      console.log('[saveAllLineItems] Success:', {
+        savedCount: data?.length || 0,
+        deletedCount: idsToDelete.length,
+      });
 
       return true;
     } catch (err) {
-      console.error('Error saving line items:', err);
-      setError(err instanceof Error ? err.message : 'Failed to save line items');
+      console.error('[saveAllLineItems] Caught error:', err);
+      const errorMessage = err instanceof Error ? err.message :
+        (typeof err === 'object' && err !== null) ? JSON.stringify(err) :
+        'Failed to save line items';
+      setError(errorMessage);
       return false;
     } finally {
       setLoading(false);
