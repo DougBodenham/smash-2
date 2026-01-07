@@ -49,47 +49,45 @@ export function ProgrammeView({ project }: ProgrammeViewProps) {
   const timelineRef = useRef<HTMLDivElement>(null);
 
   // Calculate programme stages
+  // Logic: Stage 5 dates from job delivery dates, then work backwards for 1-4, forward for 6
   const stages = useMemo((): ProgrammeStageInstance[] => {
     const result: ProgrammeStageInstance[] = [];
-    let currentDate = new Date(projectStartDate);
 
-    for (const stageConfig of PROGRAMME_STAGES) {
-      let startDate: Date;
-      let endDate: Date;
-      let durationDays: number;
-      let jobs: JobBar[] | undefined;
+    // First, calculate Stage 5 from actual job dates
+    const { startDate: stage5Start, endDate: stage5End } = calculateStage5Dates(project.jobs);
+    const hasJobDates = stage5Start && stage5End;
 
-      if (stageConfig.id === 5) {
-        // Stage 5: Procurement, Delivery & Installation
-        // Duration determined by actual job dates
-        const { startDate: stage5Start, endDate: stage5End } = calculateStage5Dates(project.jobs);
+    // Stage 5 data
+    let stage5StartDate: Date;
+    let stage5EndDate: Date;
+    let stage5Duration: number;
+    let stage5Jobs: JobBar[] | undefined;
 
-        if (stage5Start && stage5End) {
-          startDate = stage5Start;
-          endDate = stage5End;
-          durationDays = getDaysDifference(startDate, endDate);
-          jobs = createJobBars(project.jobs);
-        } else {
-          // No jobs with dates, use default
-          startDate = new Date(currentDate);
-          durationDays = stageDurations[5] * 7;
-          endDate = addDays(startDate, durationDays);
-        }
-      } else if (stageConfig.id === 6) {
-        // Stage 6 starts after Stage 5 ends
-        const stage5 = result.find(s => s.stageId === 5);
-        startDate = stage5 ? new Date(stage5.endDate) : new Date(currentDate);
-        durationDays = stageDurations[6] * 7;
-        endDate = addDays(startDate, durationDays);
-      } else {
-        // Stages 1-4 are sequential
-        startDate = new Date(currentDate);
-        durationDays = stageDurations[stageConfig.id] * 7;
-        endDate = addDays(startDate, durationDays);
-        currentDate = endDate;
-      }
+    if (hasJobDates) {
+      stage5StartDate = stage5Start;
+      stage5EndDate = stage5End;
+      stage5Duration = getDaysDifference(stage5StartDate, stage5EndDate);
+      stage5Jobs = createJobBars(project.jobs);
+    } else {
+      // No jobs with dates - calculate forward from project start + stages 1-4 duration
+      const totalPriorWeeks = [1, 2, 3, 4].reduce((sum, id) => sum + stageDurations[id], 0);
+      stage5StartDate = addWeeks(projectStartDate, totalPriorWeeks);
+      stage5Duration = stageDurations[5] * 7;
+      stage5EndDate = addDays(stage5StartDate, stage5Duration);
+    }
 
-      result.push({
+    // Calculate Stages 1-4 working BACKWARDS from Stage 5 start
+    const stagesBackward: ProgrammeStageInstance[] = [];
+    let backwardDate = new Date(stage5StartDate);
+
+    // Go in reverse order: 4, 3, 2, 1
+    for (let stageId = 4; stageId >= 1; stageId--) {
+      const stageConfig = PROGRAMME_STAGES.find(s => s.id === stageId)!;
+      const durationDays = stageDurations[stageId] * 7;
+      const endDate = new Date(backwardDate);
+      const startDate = addDays(backwardDate, -durationDays);
+
+      stagesBackward.unshift({
         stageId: stageConfig.id,
         name: stageConfig.name,
         color: stageConfig.color,
@@ -103,9 +101,51 @@ export function ProgrammeView({ project }: ProgrammeViewProps) {
           hasBar: false,
         })),
         isExpanded: expandedStages.has(stageConfig.id),
-        jobs,
       });
+
+      backwardDate = startDate;
     }
+
+    // Add stages 1-4 to result
+    result.push(...stagesBackward);
+
+    // Add Stage 5
+    const stage5Config = PROGRAMME_STAGES.find(s => s.id === 5)!;
+    result.push({
+      stageId: 5,
+      name: stage5Config.name,
+      color: stage5Config.color,
+      startDate: stage5StartDate,
+      endDate: stage5EndDate,
+      duration: stage5Duration,
+      durationWeeks: Math.ceil(stage5Duration / 7),
+      tasks: stage5Config.tasks.map((task, idx) => ({
+        id: `5-${idx}`,
+        name: task,
+        hasBar: false,
+      })),
+      isExpanded: expandedStages.has(5),
+      jobs: stage5Jobs,
+    });
+
+    // Stage 6: starts after Stage 5 ends
+    const stage6Config = PROGRAMME_STAGES.find(s => s.id === 6)!;
+    const stage6Duration = stageDurations[6] * 7;
+    result.push({
+      stageId: 6,
+      name: stage6Config.name,
+      color: stage6Config.color,
+      startDate: new Date(stage5EndDate),
+      endDate: addDays(stage5EndDate, stage6Duration),
+      duration: stage6Duration,
+      durationWeeks: Math.ceil(stage6Duration / 7),
+      tasks: stage6Config.tasks.map((task, idx) => ({
+        id: `6-${idx}`,
+        name: task,
+        hasBar: false,
+      })),
+      isExpanded: expandedStages.has(6),
+    });
 
     return result;
   }, [projectStartDate, project.jobs, stageDurations, expandedStages]);

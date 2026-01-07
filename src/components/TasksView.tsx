@@ -14,6 +14,24 @@ import {
   formatDueDate,
 } from '@/types/task';
 import { getTasksForProject, PROJECT_TEAM, getTeamMember } from '@/data/mockTasks';
+import {
+  DndContext,
+  DragOverlay,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  DragStartEvent,
+  DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  useSortable,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 interface TasksViewProps {
   project: Project;
@@ -217,8 +235,8 @@ function DatePicker({
   );
 }
 
-// Task Item Component
-function TaskItem({
+// Sortable Task Item Component
+function SortableTaskItem({
   task,
   onToggle,
   onUpdate,
@@ -228,6 +246,48 @@ function TaskItem({
   onToggle: () => void;
   onUpdate: (updates: Partial<Task>) => void;
   onDelete: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} {...attributes}>
+      <TaskItem
+        task={task}
+        onToggle={onToggle}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+        dragListeners={listeners}
+      />
+    </div>
+  );
+}
+
+// Task Item Component
+function TaskItem({
+  task,
+  onToggle,
+  onUpdate,
+  onDelete,
+  dragListeners,
+}: {
+  task: Task;
+  onToggle: () => void;
+  onUpdate: (updates: Partial<Task>) => void;
+  onDelete: () => void;
+  dragListeners?: ReturnType<typeof useSortable>['listeners'];
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(task.text);
@@ -277,12 +337,24 @@ function TaskItem({
 
   return (
     <div
-      className={`group flex items-start gap-3 py-3 px-2 -mx-2 rounded-lg transition-all ${
+      className={`group flex items-start gap-2 py-3 px-2 -mx-2 rounded-lg transition-all ${
         isHovered ? 'bg-gray-50' : ''
       } ${task.completed ? 'opacity-60' : ''} ${isCompleting ? 'animate-complete' : ''}`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
+      {/* Drag Handle */}
+      {dragListeners && !task.completed && (
+        <button
+          {...dragListeners}
+          className="mt-1 p-0.5 text-gray-300 hover:text-gray-400 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity"
+          aria-label="Drag to reorder"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+            <path d="M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z"/>
+          </svg>
+        </button>
+      )}
       {/* Checkbox */}
       <button
         onClick={handleToggle}
@@ -444,6 +516,8 @@ function Section({
   onTaskToggle,
   onTaskUpdate,
   onTaskDelete,
+  onRename,
+  onDeleteSection,
 }: {
   section: TaskSection;
   tasks: Task[];
@@ -451,52 +525,112 @@ function Section({
   onTaskToggle: (taskId: string) => void;
   onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
   onTaskDelete: (taskId: string) => void;
+  onRename: (name: string) => void;
+  onDeleteSection: () => void;
 }) {
   const isCompleted = section.id === 'completed';
+  const [isEditing, setIsEditing] = useState(false);
+  const [editName, setEditName] = useState(section.name);
+  const [isHovered, setIsHovered] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  const handleSave = () => {
+    if (editName.trim() && editName !== section.name) {
+      onRename(editName.trim());
+    } else {
+      setEditName(section.name);
+    }
+    setIsEditing(false);
+  };
 
   return (
-    <div className="mb-8">
+    <div
+      className="mb-8"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
       {/* Section Header */}
-      <button
-        onClick={onToggleCollapse}
-        className="flex items-center gap-2 mb-2 group"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className={`h-4 w-4 text-gray-400 transition-transform ${
-            section.isCollapsed ? '' : 'rotate-90'
-          }`}
-          viewBox="0 0 20 20"
-          fill="currentColor"
-        >
-          <path
-            fillRule="evenodd"
-            d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
-            clipRule="evenodd"
+      <div className="flex items-center gap-2 mb-2 group">
+        <button onClick={onToggleCollapse} className="p-0.5">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className={`h-4 w-4 text-gray-400 transition-transform ${
+              section.isCollapsed ? '' : 'rotate-90'
+            }`}
+            viewBox="0 0 20 20"
+            fill="currentColor"
+          >
+            <path
+              fillRule="evenodd"
+              d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
+              clipRule="evenodd"
+            />
+          </svg>
+        </button>
+        {isEditing && !section.isDefault ? (
+          <input
+            ref={inputRef}
+            type="text"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            onBlur={handleSave}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSave();
+              if (e.key === 'Escape') {
+                setEditName(section.name);
+                setIsEditing(false);
+              }
+            }}
+            className="text-sm font-medium bg-transparent border-b border-gray-300 outline-none focus:border-green-500 px-0"
           />
-        </svg>
-        <span className={`text-sm font-medium ${isCompleted ? 'text-gray-400' : 'text-gray-600'}`}>
-          {section.name}
-        </span>
+        ) : (
+          <span
+            className={`text-sm font-medium ${isCompleted ? 'text-gray-400' : 'text-gray-600'} ${!section.isDefault ? 'cursor-pointer hover:text-gray-800' : ''}`}
+            onClick={() => !section.isDefault && setIsEditing(true)}
+          >
+            {section.name}
+          </span>
+        )}
         <span className="text-xs text-gray-400">({tasks.length})</span>
-      </button>
+        {/* Delete button for custom sections */}
+        {!section.isDefault && isHovered && tasks.length === 0 && (
+          <button
+            onClick={onDeleteSection}
+            className="p-1 text-gray-400 hover:text-red-500 rounded transition-colors ml-auto"
+            title="Delete section"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+            </svg>
+          </button>
+        )}
+      </div>
 
       {/* Tasks */}
       {!section.isCollapsed && (
         <div className="pl-6">
-          {tasks.length === 0 ? (
-            <p className="text-sm text-gray-400 py-2">No tasks</p>
-          ) : (
-            tasks.map((task) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                onToggle={() => onTaskToggle(task.id)}
-                onUpdate={(updates) => onTaskUpdate(task.id, updates)}
-                onDelete={() => onTaskDelete(task.id)}
-              />
-            ))
-          )}
+          <SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+            {tasks.length === 0 ? (
+              <p className="text-sm text-gray-400 py-2">No tasks</p>
+            ) : (
+              tasks.map((task) => (
+                <SortableTaskItem
+                  key={task.id}
+                  task={task}
+                  onToggle={() => onTaskToggle(task.id)}
+                  onUpdate={(updates) => onTaskUpdate(task.id, updates)}
+                  onDelete={() => onTaskDelete(task.id)}
+                />
+              ))
+            )}
+          </SortableContext>
         </div>
       )}
     </div>
@@ -516,12 +650,35 @@ export function TasksView({ project }: TasksViewProps) {
   const [assigneeFilter, setAssigneeFilter] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(true);
   const [undoState, setUndoState] = useState<{ task: Task; message: string } | null>(null);
+  const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [showNewSectionInput, setShowNewSectionInput] = useState(false);
+  const [newSectionName, setNewSectionName] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const sectionInputRef = useRef<HTMLInputElement>(null);
+
+  // DnD sensors
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
 
   // Focus input on mount
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Focus section input when shown
+  useEffect(() => {
+    if (showNewSectionInput && sectionInputRef.current) {
+      sectionInputRef.current.focus();
+    }
+  }, [showNewSectionInput]);
 
   // Get incomplete count
   const incompleteCount = useMemo(
@@ -628,6 +785,94 @@ export function TasksView({ project }: TasksViewProps) {
       ),
     }));
   }, []);
+
+  // Add new section
+  const handleAddSection = useCallback(() => {
+    if (!newSectionName.trim()) {
+      setShowNewSectionInput(false);
+      return;
+    }
+
+    const maxOrder = Math.max(
+      ...projectTasks.sections.filter(s => s.id !== 'completed').map(s => s.order),
+      0
+    );
+    const newSection = createSection(newSectionName.trim(), maxOrder + 1);
+
+    setProjectTasks((prev) => ({
+      ...prev,
+      sections: [...prev.sections, newSection],
+    }));
+    setNewSectionName('');
+    setShowNewSectionInput(false);
+  }, [newSectionName, projectTasks.sections]);
+
+  // Rename section
+  const handleRenameSection = useCallback((sectionId: string, name: string) => {
+    setProjectTasks((prev) => ({
+      ...prev,
+      sections: prev.sections.map((s) =>
+        s.id === sectionId ? { ...s, name } : s
+      ),
+    }));
+  }, []);
+
+  // Delete section
+  const handleDeleteSection = useCallback((sectionId: string) => {
+    setProjectTasks((prev) => ({
+      ...prev,
+      sections: prev.sections.filter((s) => s.id !== sectionId),
+    }));
+  }, []);
+
+  // Drag start handler
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    const { active } = event;
+    const task = projectTasks.tasks.find((t) => t.id === active.id);
+    if (task) {
+      setActiveTask(task);
+    }
+  }, [projectTasks.tasks]);
+
+  // Drag end handler - move task to new section or reorder
+  const handleDragEnd = useCallback((event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveTask(null);
+
+    if (!over || active.id === over.id) return;
+
+    const activeTask = projectTasks.tasks.find((t) => t.id === active.id);
+    const overTask = projectTasks.tasks.find((t) => t.id === over.id);
+
+    if (!activeTask) return;
+
+    setProjectTasks((prev) => {
+      const tasks = [...prev.tasks];
+      const activeIndex = tasks.findIndex((t) => t.id === active.id);
+
+      if (overTask) {
+        // Moving to another task's position
+        const overIndex = tasks.findIndex((t) => t.id === over.id);
+
+        // Update section if different
+        if (activeTask.sectionId !== overTask.sectionId) {
+          tasks[activeIndex] = { ...tasks[activeIndex], sectionId: overTask.sectionId };
+        }
+
+        // Reorder
+        const [removed] = tasks.splice(activeIndex, 1);
+        tasks.splice(overIndex, 0, removed);
+
+        // Update order values
+        return {
+          ...prev,
+          tasks: tasks.map((t, i) => ({ ...t, order: i })),
+        };
+      }
+
+      return prev;
+    });
+  }, [projectTasks.tasks]);
 
   // Filter tasks
   const filteredTasks = useMemo(() => {
@@ -762,17 +1007,89 @@ export function TasksView({ project }: TasksViewProps) {
       </div>
 
       {/* Task Sections */}
-      {visibleSections.map((section) => (
-        <Section
-          key={section.id}
-          section={section}
-          tasks={tasksBySection[section.id] || []}
-          onToggleCollapse={() => handleToggleSection(section.id)}
-          onTaskToggle={handleToggleTask}
-          onTaskUpdate={handleUpdateTask}
-          onTaskDelete={handleDeleteTask}
-        />
-      ))}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      >
+        {visibleSections.map((section) => (
+          <Section
+            key={section.id}
+            section={section}
+            tasks={tasksBySection[section.id] || []}
+            onToggleCollapse={() => handleToggleSection(section.id)}
+            onTaskToggle={handleToggleTask}
+            onTaskUpdate={handleUpdateTask}
+            onTaskDelete={handleDeleteTask}
+            onRename={(name) => handleRenameSection(section.id, name)}
+            onDeleteSection={() => handleDeleteSection(section.id)}
+          />
+        ))}
+
+        {/* Drag Overlay */}
+        <DragOverlay>
+          {activeTask ? (
+            <div className="bg-white shadow-lg rounded-lg p-3 border border-gray-200 opacity-90">
+              <span className="text-gray-800">{activeTask.text}</span>
+            </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
+
+      {/* Add Section Button */}
+      <div className="mb-8">
+        {showNewSectionInput ? (
+          <div className="flex items-center gap-2">
+            <input
+              ref={sectionInputRef}
+              type="text"
+              value={newSectionName}
+              onChange={(e) => setNewSectionName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAddSection();
+                if (e.key === 'Escape') {
+                  setShowNewSectionInput(false);
+                  setNewSectionName('');
+                }
+              }}
+              onBlur={() => {
+                if (!newSectionName.trim()) {
+                  setShowNewSectionInput(false);
+                }
+              }}
+              placeholder="Section name..."
+              className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500"
+            />
+            <button
+              onClick={handleAddSection}
+              className="px-3 py-2 text-sm font-medium text-white rounded-lg transition-colors"
+              style={{ backgroundColor: '#285742' }}
+            >
+              Add
+            </button>
+            <button
+              onClick={() => {
+                setShowNewSectionInput(false);
+                setNewSectionName('');
+              }}
+              className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700 rounded-lg"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setShowNewSectionInput(true)}
+            className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+            </svg>
+            Add Section
+          </button>
+        )}
+      </div>
 
       {/* Empty State */}
       {projectTasks.tasks.filter((t) => !t.completed).length === 0 && (
