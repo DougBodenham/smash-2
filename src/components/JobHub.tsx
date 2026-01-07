@@ -2,11 +2,18 @@
 
 import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { Project, Job, ProjectStatus, InstallationDurationUnit, InstallationType } from '@/types/project';
+import { ProjectStatus, InstallationDurationUnit, InstallationType } from '@/types/project';
 import { calculateInstallationStartDate } from '@/types/programme';
-import { mockProjects, standaloneJobs } from '@/data/mockProjects';
-import { getPOsForJob } from '@/data/poStore';
-import { PurchaseOrder as StoredPO, PO_CURRENCY_SYMBOLS, formatPODate } from '@/types/purchaseOrder';
+import { PO_CURRENCY_SYMBOLS } from '@/types/purchaseOrder';
+import {
+  useJob,
+  useQuotes,
+  usePurchaseOrders,
+  useUpdateJob,
+  type JobWithDetails,
+  type QuoteWithDetails,
+  type PurchaseOrderWithDetails,
+} from '@/hooks/useProjects';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -119,95 +126,8 @@ interface Invoice {
   paidDate?: string;
 }
 
-// Generate mock quote versions
-const generateMockQuotes = (job: Job): QuoteVersion[] => {
-  const baseRef = job.jobNumber.replace('-', '/Q/');
-  return [
-    {
-      id: `qv-${job.id}-3`,
-      version: 3,
-      reference: `${baseRef}/v3`,
-      value: job.value,
-      status: 'draft',
-      createdDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `qv-${job.id}-2`,
-      version: 2,
-      reference: `${baseRef}/v2`,
-      value: job.value * 0.95,
-      status: 'superseded',
-      issuedDate: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
-      createdDate: new Date(Date.now() - 21 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `qv-${job.id}-1`,
-      version: 1,
-      reference: `${baseRef}/v1`,
-      value: job.value * 0.9,
-      status: 'declined',
-      issuedDate: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-      createdDate: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
-};
-
-// Generate mock POs
-const generateMockPOs = (job: Job): PurchaseOrder[] => {
-  const vendors = ['Herman Miller', 'Steelcase', 'Vitra', 'Fritz Hansen'];
-  return vendors.slice(0, 2).map((vendor, i) => ({
-    id: `po-${job.id}-${i}`,
-    poNumber: `PO-${job.jobNumber.split('-')[0]}-${(i + 1).toString().padStart(3, '0')}`,
-    vendor,
-    value: Math.round(job.value * 0.3 * (i === 0 ? 1 : 0.7)),
-    currency: 'GBP',
-    status: i === 0 ? 'acknowledged' : 'draft',
-    orderDate: i === 0 ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() : undefined,
-    expectedDate: new Date(Date.now() + (14 + i * 7) * 24 * 60 * 60 * 1000).toISOString(),
-  }));
-};
-
-// Generate mock deliveries
-const generateMockDeliveries = (job: Job): Delivery[] => {
-  return [
-    {
-      id: `del-${job.id}-1`,
-      deliveryNumber: `DEL-${job.jobNumber.split('-')[0]}-001`,
-      itemCount: 24,
-      expectedDate: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString(),
-      status: 'scheduled',
-    },
-    {
-      id: `del-${job.id}-2`,
-      deliveryNumber: `DEL-${job.jobNumber.split('-')[0]}-002`,
-      itemCount: 12,
-      expectedDate: new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString(),
-      status: 'scheduled',
-    },
-  ];
-};
-
-// Generate mock invoices
-const generateMockInvoices = (job: Job): Invoice[] => {
-  return [
-    {
-      id: `inv-${job.id}-1`,
-      invoiceNumber: `INV-${job.jobNumber.split('-')[0]}-001`,
-      value: job.value * 0.5,
-      status: 'paid',
-      issuedDate: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-      dueDate: new Date(Date.now() - 0 * 24 * 60 * 60 * 1000).toISOString(),
-      paidDate: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `inv-${job.id}-2`,
-      invoiceNumber: `INV-${job.jobNumber.split('-')[0]}-002`,
-      value: job.value * 0.5,
-      status: 'draft',
-      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
-};
+// Note: Quote and PO data now fetched from Supabase hooks
+// Delivery and Invoicing will sync from NetSuite in future
 
 // Status badge colors
 const quoteStatusColors: Record<QuoteStatus, { bg: string; color: string }> = {
@@ -344,8 +264,42 @@ function NetSuitePlaceholder() {
 }
 
 // Quotes Tab
-function QuotesTab({ job }: { job: Job }) {
-  const quotes = useMemo(() => generateMockQuotes(job), [job]);
+function QuotesTab({ jobId, projectId }: { jobId: string; projectId?: string }) {
+  const { quotes, loading } = useQuotes(jobId);
+
+  // Loading state
+  if (loading) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="animate-spin w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full mx-auto mb-4"></div>
+        <p className="text-gray-500">Loading quotes...</p>
+      </div>
+    );
+  }
+
+  // No quotes yet
+  if (quotes.length === 0) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Quotes Yet</h3>
+        <p className="text-sm text-gray-500 mb-6">Create a quote in the Master Schedule to get started.</p>
+        {projectId && (
+          <Link
+            href={`/quote/${projectId}`}
+            className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#285742', color: '#ffffff' }}
+          >
+            Go to Master Schedule
+          </Link>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -355,23 +309,17 @@ function QuotesTab({ job }: { job: Job }) {
           {quotes.length} quote version{quotes.length !== 1 ? 's' : ''}
         </div>
         <div className="flex gap-2">
-          <Link
-            href={`/quote/${job.id}`}
-            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
-            style={{ backgroundColor: '#285742', color: '#ffffff' }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
-          >
-            Edit Current
-          </Link>
-          <button
-            className="px-3 py-2 text-sm font-medium rounded-lg transition-colors"
-            style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)')}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)')}
-          >
-            + New Quote Version
-          </button>
+          {projectId && (
+            <Link
+              href={`/quote/${projectId}`}
+              className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+              style={{ backgroundColor: '#285742', color: '#ffffff' }}
+              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
+              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
+            >
+              Edit in Schedule
+            </Link>
+          )}
         </div>
       </div>
 
@@ -386,65 +334,67 @@ function QuotesTab({ job }: { job: Job }) {
           <div className="col-span-2 text-right">Actions</div>
         </div>
 
-        {quotes.map((quote) => (
-          <div
-            key={quote.id}
-            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
-          >
-            <div className="col-span-1">
-              <span className="text-sm font-medium">v{quote.version}</span>
-            </div>
-            <div className="col-span-3">
-              <span className="text-sm font-mono text-gray-700">{quote.reference}</span>
-            </div>
-            <div className="col-span-2 text-right">
-              <span className="text-sm font-medium" style={{ color: '#100c08' }}>
-                {formatCurrency(quote.value)}
-              </span>
-            </div>
-            <div className="col-span-2">
-              <span
-                className="text-xs px-2 py-1 rounded-full font-medium capitalize"
-                style={{
-                  backgroundColor: quoteStatusColors[quote.status].bg,
-                  color: quoteStatusColors[quote.status].color,
-                }}
-              >
-                {quote.status}
-              </span>
-            </div>
-            <div className="col-span-2 text-sm text-gray-500">
-              {quote.issuedDate ? formatDate(quote.issuedDate) : '—'}
-            </div>
-            <div className="col-span-2 text-right flex justify-end gap-1">
-              <button className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100">View</button>
-              {quote.status === 'draft' && (
-                <>
+        {quotes.map((quote) => {
+          const statusLower = quote.status.toLowerCase() as QuoteStatus;
+          return (
+            <div
+              key={quote.id}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
+            >
+              <div className="col-span-1">
+                <span className="text-sm font-medium">v{quote.version}</span>
+                {quote.isCurrent && (
+                  <span className="ml-1 text-xs text-green-600" title="Current version">*</span>
+                )}
+              </div>
+              <div className="col-span-3">
+                <span className="text-sm font-mono text-gray-700">{quote.quoteReference}</span>
+              </div>
+              <div className="col-span-2 text-right">
+                <span className="text-sm font-medium" style={{ color: '#100c08' }}>
+                  {formatCurrency(quote.value)}
+                </span>
+                {quote.lineItemCount > 0 && (
+                  <span className="block text-xs text-gray-400">{quote.lineItemCount} items</span>
+                )}
+              </div>
+              <div className="col-span-2">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                  style={{
+                    backgroundColor: quoteStatusColors[statusLower]?.bg || '#f3f4f6',
+                    color: quoteStatusColors[statusLower]?.color || '#6b7280',
+                  }}
+                >
+                  {quote.status}
+                </span>
+              </div>
+              <div className="col-span-2 text-sm text-gray-500">
+                {quote.issuedAt ? formatDate(quote.issuedAt) : '—'}
+              </div>
+              <div className="col-span-2 text-right flex justify-end gap-1">
+                <button className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100">View</button>
+                {quote.status === 'Draft' && projectId && (
                   <Link
-                    href={`/quote/${quote.id}`}
+                    href={`/quote/${projectId}`}
                     className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100"
                   >
                     Edit
                   </Link>
-                  <button className="text-xs px-2 py-1 rounded text-blue-600 hover:bg-blue-50">Issue</button>
-                </>
-              )}
-              <button className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100">PDF</button>
+                )}
+                <button className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100">PDF</button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
 }
 
 // Purchase Orders Tab
-function PurchaseOrdersTab({ job }: { job: Job }) {
-  // Get actual POs from the store
-  const storedPOs = useMemo(() => getPOsForJob(job.jobNumber), [job.jobNumber]);
-  // Fall back to mock data if no real POs exist
-  const mockPOs = useMemo(() => generateMockPOs(job), [job]);
-  const showMockData = storedPOs.length === 0;
+function PurchaseOrdersTab({ jobId, projectId }: { jobId: string; projectId?: string }) {
+  const { purchaseOrders, loading } = usePurchaseOrders(jobId);
 
   // Format currency with symbol
   const formatPOCurrency = (value: number, currency: string): string => {
@@ -452,46 +402,72 @@ function PurchaseOrdersTab({ job }: { job: Job }) {
     return `${symbol}${value.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
-  // PO status colors for stored POs
-  const storedPOStatusColors: Record<string, { bg: string; color: string }> = {
-    draft: { bg: '#f3f4f6', color: '#6b7280' },
-    sent: { bg: '#dbeafe', color: '#1d4ed8' },
-    acknowledged: { bg: '#fef3c7', color: '#92400e' },
-    received: { bg: '#dcfce7', color: '#166534' },
-  };
+  // Loading state
+  if (loading) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="animate-spin w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full mx-auto mb-4"></div>
+        <p className="text-gray-500">Loading purchase orders...</p>
+      </div>
+    );
+  }
+
+  // No POs yet
+  if (purchaseOrders.length === 0) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-purple-50 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Purchase Orders Yet</h3>
+        <p className="text-sm text-gray-500 mb-6">Generate POs from the Master Schedule.</p>
+        {projectId && (
+          <Link
+            href={`/quote/${projectId}?tab=schedule`}
+            className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
+          >
+            Go to Master Schedule
+          </Link>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {showMockData && <NetSuitePlaceholder />}
-
       {/* Actions */}
       <div className="flex items-center justify-between">
         <div className="text-sm text-gray-500">
-          {showMockData ? (
-            <>{mockPOs.length} purchase order{mockPOs.length !== 1 ? 's' : ''} (mock data)</>
-          ) : (
-            <>{storedPOs.length} purchase order{storedPOs.length !== 1 ? 's' : ''}</>
-          )}
+          {purchaseOrders.length} purchase order{purchaseOrders.length !== 1 ? 's' : ''}
         </div>
-        <div className="text-xs text-purple-600 bg-purple-50 px-3 py-1.5 rounded-lg">
-          Generate POs from the Master Schedule
-        </div>
+        {projectId && (
+          <Link
+            href={`/quote/${projectId}?tab=schedule`}
+            className="text-xs text-purple-600 bg-purple-50 px-3 py-1.5 rounded-lg hover:bg-purple-100 transition-colors"
+          >
+            Generate POs from Schedule
+          </Link>
+        )}
       </div>
 
-      {/* Stored POs Table */}
-      {!showMockData && (
-        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-          <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-purple-50 border-b border-purple-100 text-xs font-medium uppercase tracking-wide" style={{ color: '#7c3aed' }}>
-            <div className="col-span-2">PO Reference</div>
-            <div className="col-span-2">Vendor</div>
-            <div className="col-span-2 text-right">Ex VAT</div>
-            <div className="col-span-2 text-right">Inc VAT</div>
-            <div className="col-span-1">Status</div>
-            <div className="col-span-1">Date</div>
-            <div className="col-span-2 text-right">Actions</div>
-          </div>
+      {/* POs Table */}
+      <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+        <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-purple-50 border-b border-purple-100 text-xs font-medium uppercase tracking-wide" style={{ color: '#7c3aed' }}>
+          <div className="col-span-2">PO Reference</div>
+          <div className="col-span-2">Vendor</div>
+          <div className="col-span-2 text-right">Subtotal</div>
+          <div className="col-span-2 text-right">Total</div>
+          <div className="col-span-1">Status</div>
+          <div className="col-span-1">Date</div>
+          <div className="col-span-2 text-right">Actions</div>
+        </div>
 
-          {storedPOs.map((po) => (
+        {purchaseOrders.map((po) => {
+          const statusLower = po.status.toLowerCase() as POStatus;
+          return (
             <Link
               key={po.id}
               href={`/po/${po.id}`}
@@ -502,107 +478,49 @@ function PurchaseOrdersTab({ job }: { job: Job }) {
               </div>
               <div className="col-span-2 text-sm text-gray-700 truncate" title={po.vendorName}>{po.vendorName}</div>
               <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
-                {formatPOCurrency(po.totalExVat, po.currency)}
+                {formatPOCurrency(po.subtotal, po.currency)}
               </div>
               <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#285742' }}>
-                {formatPOCurrency(po.totalIncVat, po.currency)}
+                {formatPOCurrency(po.total, po.currency)}
               </div>
               <div className="col-span-1">
                 <span
                   className="text-xs px-2 py-1 rounded-full font-medium capitalize"
                   style={{
-                    backgroundColor: storedPOStatusColors[po.status]?.bg || '#f3f4f6',
-                    color: storedPOStatusColors[po.status]?.color || '#6b7280',
+                    backgroundColor: poStatusColors[statusLower]?.bg || '#f3f4f6',
+                    color: poStatusColors[statusLower]?.color || '#6b7280',
                   }}
                 >
                   {po.status}
                 </span>
               </div>
-              <div className="col-span-1 text-xs text-gray-500">{formatPODate(po.orderDate)}</div>
+              <div className="col-span-1 text-xs text-gray-500">{po.orderDate ? formatDate(po.orderDate) : '—'}</div>
               <div className="col-span-2 text-right flex justify-end gap-1">
                 <span className="text-xs px-2 py-1 rounded text-purple-600 hover:bg-purple-100 bg-purple-50">View</span>
-                {po.status === 'draft' && (
-                  <span className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-600">Draft</span>
+                {po.lineItemCount > 0 && (
+                  <span className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-600">{po.lineItemCount} items</span>
                 )}
               </div>
             </Link>
-          ))}
-        </div>
-      )}
-
-      {/* Mock PO Table (when no real POs) */}
-      {showMockData && (
-        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-          <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
-            <div className="col-span-2">PO #</div>
-            <div className="col-span-2">Vendor</div>
-            <div className="col-span-2 text-right">Value</div>
-            <div className="col-span-1">Currency</div>
-            <div className="col-span-2">Status</div>
-            <div className="col-span-1">Order Date</div>
-            <div className="col-span-2">Expected</div>
-          </div>
-
-          {mockPOs.map((po) => (
-            <div
-              key={po.id}
-              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50"
-            >
-              <div className="col-span-2">
-                <span className="text-sm font-mono" style={{ color: '#374151' }}>{po.poNumber}</span>
-              </div>
-              <div className="col-span-2 text-sm text-gray-700 truncate">{po.vendor}</div>
-              <div className="col-span-2 text-right text-sm font-medium" style={{ color: '#100c08' }}>
-                {formatCurrency(po.value)}
-              </div>
-              <div className="col-span-1 text-sm text-gray-500">{po.currency}</div>
-              <div className="col-span-2">
-                <span
-                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
-                  style={{
-                    backgroundColor: poStatusColors[po.status].bg,
-                    color: poStatusColors[po.status].color,
-                  }}
-                >
-                  {po.status}
-                </span>
-              </div>
-              <div className="col-span-1 text-sm text-gray-500">{formatDate(po.orderDate)}</div>
-              <div className="col-span-2 text-sm text-gray-500">{formatDate(po.expectedDate)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Line items summary */}
-      {!showMockData && storedPOs.length > 0 && (
-        <div className="bg-purple-50 rounded-lg border border-purple-100 p-4">
-          <h4 className="text-sm font-medium text-purple-700 mb-3">PO Line Items Summary</h4>
-          <div className="space-y-2">
-            {storedPOs.map((po) => (
-              <div key={po.id} className="text-xs">
-                <span className="font-mono font-medium text-purple-600">{po.poReference}</span>
-                <span className="text-gray-500 ml-2">— {po.lineItems.length} item{po.lineItems.length !== 1 ? 's' : ''}</span>
-                <ul className="mt-1 ml-4 text-gray-600">
-                  {po.lineItems.slice(0, 3).map((item) => (
-                    <li key={item.id}>• {item.quantity}x {item.description.slice(0, 40)}{item.description.length > 40 ? '...' : ''}</li>
-                  ))}
-                  {po.lineItems.length > 3 && (
-                    <li className="text-gray-400">+ {po.lineItems.length - 3} more items...</li>
-                  )}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-// Delivery Tab
-function DeliveryTab({ job }: { job: Job }) {
-  const deliveries = useMemo(() => generateMockDeliveries(job), [job]);
+// Delivery Tab - still uses mock data (will sync from NetSuite)
+function DeliveryTab({ jobId }: { jobId: string }) {
+  // Mock deliveries - will be replaced with NetSuite sync
+  const deliveries: Delivery[] = [
+    {
+      id: `del-${jobId}-1`,
+      deliveryNumber: `DEL-001`,
+      itemCount: 24,
+      expectedDate: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString(),
+      status: 'scheduled',
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -668,9 +586,18 @@ function DeliveryTab({ job }: { job: Job }) {
   );
 }
 
-// Invoicing Tab
-function InvoicingTab({ job }: { job: Job }) {
-  const invoices = useMemo(() => generateMockInvoices(job), [job]);
+// Invoicing Tab - still uses mock data (will sync from NetSuite)
+function InvoicingTab({ jobId }: { jobId: string }) {
+  // Mock invoices - will be replaced with NetSuite sync
+  const invoices: Invoice[] = [
+    {
+      id: `inv-${jobId}-1`,
+      invoiceNumber: `INV-001`,
+      value: 50000,
+      status: 'draft',
+      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -735,63 +662,126 @@ function InvoicingTab({ job }: { job: Job }) {
   );
 }
 
-// Find job and parent project helper
-function findJobAndProject(jobId: string): { job: Job; project: Project | null; isStandalone: boolean } | null {
-  // First check standalone jobs
-  const standaloneJob = standaloneJobs.find((j) => j.id === jobId);
-  if (standaloneJob) {
-    return { job: standaloneJob, project: null, isStandalone: true };
-  }
-
-  // Then check project jobs
-  for (const project of mockProjects) {
-    const job = project.jobs.find((j) => j.id === jobId);
-    if (job) {
-      return { job, project, isStandalone: false };
-    }
-  }
-  return null;
-}
-
 // Main JobHub Component
 export function JobHub({ jobId }: { jobId: string }) {
-  const baseData = useMemo(() => findJobAndProject(jobId), [jobId]);
   const [activeTab, setActiveTab] = useState<TabId>('quotes');
-  const [jobDates, setJobDates] = useState<{ deliveryDate?: string; orderCloseDate?: string }>({});
-  const [installationFields, setInstallationFields] = useState<{
-    installationDuration?: number;
-    installationDurationUnit?: InstallationDurationUnit;
-    installationType?: InstallationType;
-  }>({});
 
-  // Mock state for ops/finance closed
-  const [opsClosed] = useState(false);
-  const [financeClosed] = useState(false);
+  // Fetch job data from Supabase
+  const { job: jobData, loading, error, refetch } = useJob(jobId);
 
-  // Handler for date changes
-  const handleDateChange = (field: 'deliveryDate' | 'orderCloseDate', value: string) => {
-    setJobDates((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
-    // TODO: Save to database
-    console.log(`Updated ${field} to ${value}`);
+  // Update job hook
+  const { updateJob } = useUpdateJob();
+
+  // Local state for editable fields
+  const [localDeliveryDate, setLocalDeliveryDate] = useState<string | undefined>();
+  const [localOrderCloseDate, setLocalOrderCloseDate] = useState<string | undefined>();
+  const [localInstallationDuration, setLocalInstallationDuration] = useState<number | undefined>();
+  const [localInstallationDurationUnit, setLocalInstallationDurationUnit] = useState<InstallationDurationUnit | undefined>();
+  const [localInstallationType, setLocalInstallationType] = useState<InstallationType | undefined>();
+
+  // Sync local state when job data loads
+  useEffect(() => {
+    if (jobData) {
+      setLocalDeliveryDate(jobData.deliveryDate);
+      setLocalOrderCloseDate(jobData.orderCloseDate);
+      setLocalInstallationDuration(jobData.installationDuration);
+      setLocalInstallationDurationUnit(jobData.installationDurationUnit);
+      setLocalInstallationType(jobData.installationType);
+    }
+  }, [jobData]);
+
+  // Handler for date changes - save to Supabase
+  const handleDateChange = async (field: 'deliveryDate' | 'orderCloseDate', value: string) => {
+    if (field === 'deliveryDate') {
+      setLocalDeliveryDate(value);
+      await updateJob(jobId, { clientDeliveryDate: value });
+    } else {
+      setLocalOrderCloseDate(value);
+      await updateJob(jobId, { orderCloseDate: value });
+    }
+    refetch();
   };
 
-  // Handler for installation field changes
-  const handleInstallationChange = <K extends keyof typeof installationFields>(
-    field: K,
-    value: typeof installationFields[K]
+  // Handler for installation field changes - save to Supabase
+  const handleInstallationChange = async (
+    field: 'installationDuration' | 'installationDurationUnit' | 'installationType',
+    value: number | InstallationDurationUnit | InstallationType | undefined
   ) => {
-    setInstallationFields((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
-    // TODO: Save to database
-    console.log(`Updated ${field} to ${value}`);
+    if (field === 'installationDuration') {
+      setLocalInstallationDuration(value as number);
+      await updateJob(jobId, { installationDuration: value as number });
+    } else if (field === 'installationDurationUnit') {
+      setLocalInstallationDurationUnit(value as InstallationDurationUnit);
+      await updateJob(jobId, { installationDurationUnit: value as InstallationDurationUnit });
+    } else if (field === 'installationType') {
+      setLocalInstallationType(value as InstallationType);
+      await updateJob(jobId, { installationType: value as InstallationType });
+    }
+    refetch();
   };
 
-  if (!baseData) {
+  // Loading state
+  if (loading) {
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
+        <div className="mb-8">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Dashboard
+          </Link>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+          <div className="animate-spin w-10 h-10 border-3 border-green-600 border-t-transparent rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-500">Loading job...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
+        <div className="mb-8">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Dashboard
+          </Link>
+        </div>
+        <div className="bg-white rounded-lg border border-red-200 p-12 text-center">
+          <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-red-100 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <h2 className="text-xl font-semibold text-gray-700 mb-2">Error Loading Job</h2>
+          <p className="text-gray-500 mb-4">{error}</p>
+          <button
+            onClick={() => refetch()}
+            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#285742', color: '#ffffff' }}
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Job not found
+  if (!jobData) {
     return (
       <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
         <div className="mb-8">
@@ -814,15 +804,28 @@ export function JobHub({ jobId }: { jobId: string }) {
     );
   }
 
-  const { project, isStandalone } = baseData;
-  // Apply date and installation field overrides
-  const job: Job = {
-    ...baseData.job,
-    deliveryDate: jobDates.deliveryDate ?? baseData.job.deliveryDate,
-    orderCloseDate: jobDates.orderCloseDate ?? baseData.job.orderCloseDate,
-    installationDuration: installationFields.installationDuration ?? baseData.job.installationDuration,
-    installationDurationUnit: installationFields.installationDurationUnit ?? baseData.job.installationDurationUnit,
-    installationType: installationFields.installationType ?? baseData.job.installationType,
+  // Determine if standalone or has project
+  const project = jobData.project;
+  const isStandalone = !project;
+  const clientName = project?.client?.name || 'Unknown Client';
+  const projectStatus = (project?.status?.toLowerCase() || 'pipeline') as ProjectStatus;
+
+  // Create job object with local overrides for editing
+  const job = {
+    id: jobData.id,
+    jobNumber: jobData.jobNumber,
+    jobName: jobData.jobName,
+    value: jobData.value,
+    marginPercent: jobData.marginPercent,
+    profit: jobData.profit,
+    projectId: project?.id || '',
+    deliveryDate: localDeliveryDate || jobData.deliveryDate,
+    orderCloseDate: localOrderCloseDate || jobData.orderCloseDate,
+    installationDuration: localInstallationDuration ?? jobData.installationDuration,
+    installationDurationUnit: localInstallationDurationUnit || jobData.installationDurationUnit,
+    installationType: localInstallationType || jobData.installationType,
+    opsClosed: jobData.opsClosed,
+    financeClosed: jobData.financeClosed,
   };
 
   // Calculate installation start date
@@ -847,7 +850,7 @@ export function JobHub({ jobId }: { jobId: string }) {
           </Link>
         ) : (
           <Link
-            href={`/project/${project!.id}`}
+            href={`/project/${project.id}`}
             className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
             style={{ color: '#285742' }}
           >
@@ -867,7 +870,7 @@ export function JobHub({ jobId }: { jobId: string }) {
             </h1>
             {isStandalone ? (
               <p className="text-base mt-1 text-gray-600">
-                <span style={{ color: '#f59e0b' }}>{job.clientName}</span>
+                <span style={{ color: '#f59e0b' }}>{clientName}</span>
                 <span className="mx-2">•</span>
                 <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Quick Order
@@ -875,11 +878,11 @@ export function JobHub({ jobId }: { jobId: string }) {
               </p>
             ) : (
               <p className="text-base mt-1 text-gray-600">
-                <Link href={`/project/${project!.id}`} className="hover:underline" style={{ color: '#285742' }}>
-                  {project!.projectName}
+                <Link href={`/project/${project.id}`} className="hover:underline" style={{ color: '#285742' }}>
+                  {project.name}
                 </Link>
                 <span className="mx-2">•</span>
-                {project!.clientName}
+                {clientName}
               </p>
             )}
           </div>
@@ -896,11 +899,11 @@ export function JobHub({ jobId }: { jobId: string }) {
             <div
               className="px-4 py-2 rounded-lg font-medium capitalize"
               style={{
-                backgroundColor: statusColors[project!.status].bg,
-                color: statusColors[project!.status].color,
+                backgroundColor: statusColors[projectStatus].bg,
+                color: statusColors[projectStatus].color,
               }}
             >
-              {project!.status}
+              {projectStatus}
             </div>
           )}
         </div>
@@ -946,7 +949,7 @@ export function JobHub({ jobId }: { jobId: string }) {
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Ops Closed</div>
             <div className="flex items-center gap-1.5">
-              {opsClosed ? (
+              {job.opsClosed ? (
                 <span className="text-green-600 font-medium flex items-center gap-1">
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
@@ -966,7 +969,7 @@ export function JobHub({ jobId }: { jobId: string }) {
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Finance Closed</div>
             <div className="flex items-center gap-1.5">
-              {financeClosed ? (
+              {job.financeClosed ? (
                 <span className="text-green-600 font-medium flex items-center gap-1">
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
@@ -1099,10 +1102,10 @@ export function JobHub({ jobId }: { jobId: string }) {
 
       {/* Tab Content */}
       <div>
-        {activeTab === 'quotes' && <QuotesTab job={job} />}
-        {activeTab === 'purchase-orders' && <PurchaseOrdersTab job={job} />}
-        {activeTab === 'delivery' && <DeliveryTab job={job} />}
-        {activeTab === 'invoicing' && <InvoicingTab job={job} />}
+        {activeTab === 'quotes' && <QuotesTab jobId={jobId} projectId={project?.id} />}
+        {activeTab === 'purchase-orders' && <PurchaseOrdersTab jobId={jobId} projectId={project?.id} />}
+        {activeTab === 'delivery' && <DeliveryTab jobId={jobId} />}
+        {activeTab === 'invoicing' && <InvoicingTab jobId={jobId} />}
       </div>
 
       {/* Footer spacing */}

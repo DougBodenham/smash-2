@@ -770,3 +770,297 @@ export function calculateDashboardSummary(projects: Project[], fy?: FinancialYea
     delivered: calcStatusSummary('delivered'),
   };
 }
+
+// ===========================================
+// JOB HOOKS
+// ===========================================
+
+// Job with project details type
+export interface JobWithDetails {
+  id: string;
+  jobNumber: string;
+  jobName: string;
+  value: number;
+  marginPercent: number;
+  profit: number;
+  orderCloseDate?: string;
+  deliveryDate?: string;
+  installationDuration: number;
+  installationDurationUnit: 'days' | 'weeks';
+  installationType: 'in_hours' | 'out_of_hours';
+  opsClosed: boolean;
+  financeClosed: boolean;
+  project?: {
+    id: string;
+    name: string;
+    status: string;
+    client?: {
+      id: string;
+      name: string;
+    };
+  };
+}
+
+// Fetch single job with project details
+export function useJob(id: string) {
+  const [job, setJob] = useState<JobWithDetails | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchJob = useCallback(async () => {
+    if (!id) {
+      setJob(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch job with project and client
+      const { data: jobData, error: jobError } = await supabase
+        .from('jobs')
+        .select(`
+          *,
+          project:projects(
+            id,
+            name,
+            status,
+            client:clients(id, name)
+          )
+        `)
+        .eq('id', id)
+        .single();
+
+      if (jobError) throw jobError;
+
+      // Transform to frontend format
+      const transformed: JobWithDetails = {
+        id: jobData.id,
+        jobNumber: jobData.job_number,
+        jobName: jobData.job_name || '',
+        value: jobData.value,
+        marginPercent: jobData.margin_percent,
+        profit: jobData.profit,
+        orderCloseDate: jobData.order_close_date || undefined,
+        deliveryDate: jobData.client_delivery_date || undefined,
+        installationDuration: jobData.installation_duration,
+        installationDurationUnit: jobData.installation_duration_unit,
+        installationType: jobData.installation_type,
+        opsClosed: jobData.ops_closed,
+        financeClosed: jobData.finance_closed,
+        project: jobData.project ? {
+          id: jobData.project.id,
+          name: jobData.project.name,
+          status: jobData.project.status,
+          client: jobData.project.client || undefined,
+        } : undefined,
+      };
+
+      setJob(transformed);
+    } catch (err) {
+      console.error('Error fetching job:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch job');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    fetchJob();
+  }, [fetchJob]);
+
+  return { job, loading, error, refetch: fetchJob };
+}
+
+// Quote type for frontend
+export interface QuoteWithDetails {
+  id: string;
+  quoteReference: string;
+  version: number;
+  isCurrent: boolean;
+  status: 'Draft' | 'Issued' | 'Accepted' | 'Declined';
+  value: number;
+  issuedAt?: string;
+  createdAt: string;
+  lineItemCount: number;
+}
+
+// Fetch quotes for a job
+export function useQuotes(jobId: string) {
+  const [quotes, setQuotes] = useState<QuoteWithDetails[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchQuotes = useCallback(async () => {
+    if (!jobId) {
+      setQuotes([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch quotes for this job
+      const { data: quotesData, error: quotesError } = await supabase
+        .from('quotes')
+        .select('*')
+        .eq('job_id', jobId)
+        .order('version', { ascending: false });
+
+      if (quotesError) throw quotesError;
+
+      // Get line item counts for each quote
+      const quoteIds = (quotesData || []).map(q => q.id);
+      let lineItemCounts: Record<string, number> = {};
+
+      if (quoteIds.length > 0) {
+        const { data: lineItemsData } = await supabase
+          .from('line_items')
+          .select('quote_id')
+          .in('quote_id', quoteIds);
+
+        // Count line items per quote
+        (lineItemsData || []).forEach(li => {
+          if (li.quote_id) {
+            lineItemCounts[li.quote_id] = (lineItemCounts[li.quote_id] || 0) + 1;
+          }
+        });
+      }
+
+      // Calculate value from line items (sum of line_total)
+      let quoteValues: Record<string, number> = {};
+      if (quoteIds.length > 0) {
+        const { data: lineItemValues } = await supabase
+          .from('line_items')
+          .select('quote_id, line_total')
+          .in('quote_id', quoteIds);
+
+        (lineItemValues || []).forEach(li => {
+          if (li.quote_id) {
+            quoteValues[li.quote_id] = (quoteValues[li.quote_id] || 0) + (li.line_total || 0);
+          }
+        });
+      }
+
+      const transformed: QuoteWithDetails[] = (quotesData || []).map(q => ({
+        id: q.id,
+        quoteReference: q.quote_reference,
+        version: q.version,
+        isCurrent: q.is_current,
+        status: q.status as 'Draft' | 'Issued' | 'Accepted' | 'Declined',
+        value: quoteValues[q.id] || 0,
+        issuedAt: q.issued_at || undefined,
+        createdAt: q.created_at,
+        lineItemCount: lineItemCounts[q.id] || 0,
+      }));
+
+      setQuotes(transformed);
+    } catch (err) {
+      console.error('Error fetching quotes:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch quotes');
+    } finally {
+      setLoading(false);
+    }
+  }, [jobId]);
+
+  useEffect(() => {
+    fetchQuotes();
+  }, [fetchQuotes]);
+
+  return { quotes, loading, error, refetch: fetchQuotes };
+}
+
+// Purchase Order type for frontend
+export interface PurchaseOrderWithDetails {
+  id: string;
+  poReference: string;
+  vendorName: string;
+  status: 'Draft' | 'Sent' | 'Acknowledged' | 'Received';
+  orderDate?: string;
+  requiredDate?: string;
+  currency: string;
+  subtotal: number;
+  vatAmount: number;
+  total: number;
+  lineItemCount: number;
+}
+
+// Fetch purchase orders for a job
+export function usePurchaseOrders(jobId: string) {
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderWithDetails[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchPurchaseOrders = useCallback(async () => {
+    if (!jobId) {
+      setPurchaseOrders([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch POs with vendor info
+      const { data: posData, error: posError } = await supabase
+        .from('purchase_orders')
+        .select(`
+          *,
+          vendor:suppliers(id, name)
+        `)
+        .eq('job_id', jobId)
+        .order('created_at', { ascending: false });
+
+      if (posError) throw posError;
+
+      // Get line item counts for each PO
+      const poIds = (posData || []).map(po => po.id);
+      let lineItemCounts: Record<string, number> = {};
+
+      if (poIds.length > 0) {
+        const { data: lineItemsData } = await supabase
+          .from('po_line_items')
+          .select('purchase_order_id')
+          .in('purchase_order_id', poIds);
+
+        (lineItemsData || []).forEach(li => {
+          if (li.purchase_order_id) {
+            lineItemCounts[li.purchase_order_id] = (lineItemCounts[li.purchase_order_id] || 0) + 1;
+          }
+        });
+      }
+
+      const transformed: PurchaseOrderWithDetails[] = (posData || []).map(po => ({
+        id: po.id,
+        poReference: po.po_reference,
+        vendorName: po.vendor?.name || 'Unknown Vendor',
+        status: po.status as 'Draft' | 'Sent' | 'Acknowledged' | 'Received',
+        orderDate: po.order_date || undefined,
+        requiredDate: po.required_date || undefined,
+        currency: po.currency,
+        subtotal: po.subtotal,
+        vatAmount: po.vat_amount,
+        total: po.total,
+        lineItemCount: lineItemCounts[po.id] || 0,
+      }));
+
+      setPurchaseOrders(transformed);
+    } catch (err) {
+      console.error('Error fetching purchase orders:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch purchase orders');
+    } finally {
+      setLoading(false);
+    }
+  }, [jobId]);
+
+  useEffect(() => {
+    fetchPurchaseOrders();
+  }, [fetchPurchaseOrders]);
+
+  return { purchaseOrders, loading, error, refetch: fetchPurchaseOrders };
+}
