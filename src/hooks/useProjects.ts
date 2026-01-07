@@ -144,9 +144,23 @@ export function useProjects() {
   return { projects, loading, error, refetch: fetchProjects };
 }
 
+// Extended project type with additional relations
+export interface ProjectWithDetails extends Project {
+  subsidiary?: {
+    id: string;
+    name: string;
+    currency: string;
+  };
+  furnitureConsultant?: {
+    id: string;
+    name: string;
+    initials: string | null;
+  };
+}
+
 // Fetch single project with all relations
 export function useProject(id: string) {
-  const [project, setProject] = useState<Project | null>(null);
+  const [project, setProject] = useState<ProjectWithDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,12 +175,14 @@ export function useProject(id: string) {
     setError(null);
 
     try {
-      // Fetch project with client
+      // Fetch project with client, subsidiary, and furniture consultant
       const { data: projectData, error: projectError } = await supabase
         .from('projects')
         .select(`
           *,
-          client:clients(*)
+          client:clients(*),
+          subsidiary:subsidiaries(*),
+          furniture_consultant:users(*)
         `)
         .eq('id', id)
         .single();
@@ -182,16 +198,36 @@ export function useProject(id: string) {
 
       if (jobsError) throw jobsError;
 
-      // Transform to frontend format
-      type ProjectWithClient = DbProject & { client: Client | null };
-      const typedProject = projectData as ProjectWithClient;
+      // Transform to frontend format with extended details
+      type ProjectWithRelations = DbProject & {
+        client: Client | null;
+        subsidiary: Subsidiary | null;
+        furniture_consultant: User | null;
+      };
+      const typedProject = projectData as ProjectWithRelations;
       const typedJobs = (jobsData || []) as DbJob[];
-      const transformed = transformProject({
+
+      const baseProject = transformProject({
         ...typedProject,
         jobs: typedJobs,
       });
 
-      setProject(transformed);
+      // Add extended relations
+      const extendedProject: ProjectWithDetails = {
+        ...baseProject,
+        subsidiary: typedProject.subsidiary ? {
+          id: typedProject.subsidiary.id,
+          name: typedProject.subsidiary.name,
+          currency: typedProject.subsidiary.currency,
+        } : undefined,
+        furnitureConsultant: typedProject.furniture_consultant ? {
+          id: typedProject.furniture_consultant.id,
+          name: typedProject.furniture_consultant.name,
+          initials: typedProject.furniture_consultant.initials,
+        } : undefined,
+      };
+
+      setProject(extendedProject);
     } catch (err) {
       console.error('Error fetching project:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch project');
@@ -205,6 +241,214 @@ export function useProject(id: string) {
   }, [fetchProject]);
 
   return { project, loading, error, refetch: fetchProject };
+}
+
+// Fetch budgets for a project
+export function useBudgets(projectId: string) {
+  const [budgets, setBudgets] = useState<Array<{
+    id: string;
+    name: string;
+    budgetType: 'standard' | 'multi-floor';
+    status: 'Draft' | 'Issued' | 'Approved';
+    currency: string;
+    headCount: number | null;
+    areaSqft: number | null;
+    version: number;
+    createdAt: string;
+    updatedAt: string;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchBudgets = useCallback(async () => {
+    if (!projectId) {
+      setBudgets([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const { data, error: fetchError } = await supabase
+        .from('budgets')
+        .select('*')
+        .eq('project_id', projectId)
+        .order('created_at', { ascending: false });
+
+      if (fetchError) throw fetchError;
+
+      const transformed = (data || []).map((b: {
+        id: string;
+        name: string;
+        budget_type: string;
+        status: string;
+        currency: string;
+        head_count: number | null;
+        area_sqft: number | null;
+        version: number;
+        created_at: string;
+        updated_at: string;
+      }) => ({
+        id: b.id,
+        name: b.name,
+        budgetType: b.budget_type as 'standard' | 'multi-floor',
+        status: b.status as 'Draft' | 'Issued' | 'Approved',
+        currency: b.currency,
+        headCount: b.head_count,
+        areaSqft: b.area_sqft,
+        version: b.version,
+        createdAt: b.created_at,
+        updatedAt: b.updated_at,
+      }));
+
+      setBudgets(transformed);
+    } catch (err) {
+      console.error('Error fetching budgets:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch budgets');
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    fetchBudgets();
+  }, [fetchBudgets]);
+
+  return { budgets, loading, error, refetch: fetchBudgets };
+}
+
+// Create a new job
+export function useCreateJob() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const createJob = async (data: {
+    projectId: string;
+    jobNumber: string;
+    jobName: string;
+    value?: number;
+    marginPercent?: number;
+    orderCloseDate?: string;
+    clientDeliveryDate?: string;
+    installationDuration?: number;
+    installationDurationUnit?: 'days' | 'weeks';
+    installationType?: 'in_hours' | 'out_of_hours';
+  }): Promise<string | null> => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Get max sort_order for this project
+      const { data: existingJobs } = await supabase
+        .from('jobs')
+        .select('sort_order')
+        .eq('project_id', data.projectId)
+        .order('sort_order', { ascending: false })
+        .limit(1);
+
+      const nextSortOrder = existingJobs && existingJobs.length > 0
+        ? (existingJobs[0].sort_order || 0) + 1
+        : 0;
+
+      const { data: job, error: insertError } = await supabase
+        .from('jobs')
+        .insert({
+          project_id: data.projectId,
+          job_number: data.jobNumber,
+          job_name: data.jobName,
+          value: data.value || 0,
+          margin_percent: data.marginPercent || 30,
+          profit: ((data.value || 0) * (data.marginPercent || 30)) / 100,
+          order_close_date: data.orderCloseDate || null,
+          client_delivery_date: data.clientDeliveryDate || null,
+          installation_duration: data.installationDuration || 5,
+          installation_duration_unit: data.installationDurationUnit || 'days',
+          installation_type: data.installationType || 'in_hours',
+          sort_order: nextSortOrder,
+          ops_closed: false,
+          finance_closed: false,
+        })
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+
+      return job.id;
+    } catch (err) {
+      console.error('Error creating job:', err);
+      setError(err instanceof Error ? err.message : 'Failed to create job');
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return { createJob, loading, error };
+}
+
+// Update a job
+export function useUpdateJob() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const updateJob = async (
+    id: string,
+    data: Partial<{
+      jobName: string;
+      value: number;
+      marginPercent: number;
+      orderCloseDate: string | null;
+      clientDeliveryDate: string | null;
+      installationDuration: number;
+      installationDurationUnit: 'days' | 'weeks';
+      installationType: 'in_hours' | 'out_of_hours';
+      opsClosed: boolean;
+      financeClosed: boolean;
+    }>
+  ): Promise<boolean> => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const updateData: Record<string, unknown> = {};
+
+      if (data.jobName !== undefined) updateData.job_name = data.jobName;
+      if (data.value !== undefined) updateData.value = data.value;
+      if (data.marginPercent !== undefined) {
+        updateData.margin_percent = data.marginPercent;
+        // Recalculate profit if margin or value changes
+        if (data.value !== undefined) {
+          updateData.profit = (data.value * data.marginPercent) / 100;
+        }
+      }
+      if (data.orderCloseDate !== undefined) updateData.order_close_date = data.orderCloseDate;
+      if (data.clientDeliveryDate !== undefined) updateData.client_delivery_date = data.clientDeliveryDate;
+      if (data.installationDuration !== undefined) updateData.installation_duration = data.installationDuration;
+      if (data.installationDurationUnit !== undefined) updateData.installation_duration_unit = data.installationDurationUnit;
+      if (data.installationType !== undefined) updateData.installation_type = data.installationType;
+      if (data.opsClosed !== undefined) updateData.ops_closed = data.opsClosed;
+      if (data.financeClosed !== undefined) updateData.finance_closed = data.financeClosed;
+
+      const { error: updateError } = await supabase
+        .from('jobs')
+        .update(updateData)
+        .eq('id', id);
+
+      if (updateError) throw updateError;
+
+      return true;
+    } catch (err) {
+      console.error('Error updating job:', err);
+      setError(err instanceof Error ? err.message : 'Failed to update job');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return { updateJob, loading, error };
 }
 
 // Create a new project

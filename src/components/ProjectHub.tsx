@@ -3,7 +3,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Project, Job, ProjectStatus } from '@/types/project';
-import { mockProjects } from '@/data/mockProjects';
 import { NewJobModal } from './NewJobModal';
 import {
   getJobLineItemCounts,
@@ -11,14 +10,21 @@ import {
   hasMasterSchedule as checkHasMasterSchedule,
   calculateJobValueFromSchedule,
 } from '@/data/scheduleStore';
-import { getPOsForProject, getPOsForJob } from '@/data/poStore';
+import { getPOsForJob } from '@/data/poStore';
 import { PurchaseOrder, PO_CURRENCY_SYMBOLS, formatPODate } from '@/types/purchaseOrder';
-import { getBudgetsByProjectId } from '@/data/mockBudgets';
-import type { Budget } from '@/types/budget';
 import { ProgrammeView } from './ProgrammeView';
 import { MoodboardView } from './MoodboardView';
 import { TasksView, getIncompleteTaskCount } from './TasksView';
 import { FloorPlansView } from './FloorPlansView';
+import {
+  useProject,
+  useSubsidiaries,
+  useBudgets,
+  useUpdateProject,
+  useUpdateJob,
+  useCreateJob,
+  type ProjectWithDetails,
+} from '@/hooks/useProjects';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -78,8 +84,7 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] =
   { value: 'delivered', label: 'Delivered', color: '#6b7280' },
 ];
 
-// Subsidiary options
-const SUBSIDIARY_OPTIONS = ['TFP Limited', 'TFP BV', 'TFP LLC', 'TFP India'];
+// Subsidiary options will now be fetched from Supabase
 
 // Tab type
 type TabId = 'overview' | 'budgets' | 'programme' | 'moodboard' | 'tasks' | 'floor-plans' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
@@ -513,8 +518,17 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
 
 // Budgets Tab Content
 function BudgetsTab({ project }: { project: Project }) {
-  const budgets = useMemo(() => getBudgetsByProjectId(project.id), [project.id]);
+  const { budgets: rawBudgets, loading: budgetsLoading } = useBudgets(project.id);
   const [showTypeSelector, setShowTypeSelector] = useState(false);
+
+  // Transform budgets to match the expected format
+  const budgets = useMemo(() => rawBudgets.map(b => ({
+    id: b.id,
+    title: b.name,
+    type: b.budgetType,
+    status: b.status.toLowerCase() as 'draft' | 'issued' | 'approved',
+    updatedAt: b.updatedAt,
+  })), [rawBudgets]);
 
   const statusColors = {
     draft: { bg: '#f3f4f6', color: '#6b7280' },
@@ -526,6 +540,16 @@ function BudgetsTab({ project }: { project: Project }) {
     standard: { bg: '#f3e8ff', color: '#7c3aed' },
     'multi-floor': { bg: '#dbeafe', color: '#1e40af' },
   };
+
+  // Loading state
+  if (budgetsLoading) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="animate-spin w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full mx-auto mb-4"></div>
+        <p className="text-gray-500">Loading budgets...</p>
+      </div>
+    );
+  }
 
   if (budgets.length === 0 && !showTypeSelector) {
     return (
@@ -840,67 +864,155 @@ function ComingSoonTab({ tabName }: { tabName: string }) {
 
 // Main ProjectHub Component
 export function ProjectHub({ projectId }: { projectId: string }) {
-  const [jobDates, setJobDates] = useState<Record<string, { deliveryDate?: string; orderCloseDate?: string }>>({});
   const [showNewJobModal, setShowNewJobModal] = useState(false);
-  const [localJobs, setLocalJobs] = useState<Job[]>([]);
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+
+  // Fetch project data from Supabase
+  const { project: projectData, loading, error, refetch } = useProject(projectId);
+
+  // Fetch subsidiaries for dropdown
+  const { subsidiaries } = useSubsidiaries();
+
+  // Mutation hooks
+  const { updateProject } = useUpdateProject();
+  const { updateJob } = useUpdateJob();
+  const { createJob } = useCreateJob();
 
   // Check if master schedule exists (from schedule store)
   const hasMasterSchedule = useMemo(() => checkHasMasterSchedule(projectId), [projectId]);
 
-  // Get project with local date overrides applied
-  const project = useMemo(() => {
-    const baseProject = mockProjects.find((p) => p.id === projectId);
-    if (!baseProject) {
-      // Return a skeleton project for newly created projects
-      if (projectId.startsWith('proj-')) {
-        return null;
-      }
-      // This is a new project - return basic structure
-      return {
-        id: projectId,
-        clientName: 'New Client',
-        projectName: 'New Project',
-        status: 'pipeline' as ProjectStatus,
-        totalValue: 0,
-        marginPercent: 30,
-        createdAt: new Date().toISOString(),
-        jobs: localJobs,
-      };
+  // Local state for status and subsidiary (synced from project data)
+  const [status, setStatus] = useState<ProjectStatus>('pipeline');
+  const [subsidiaryId, setSubsidiaryId] = useState<string>('');
+
+  // Sync local state when project data loads
+  useEffect(() => {
+    if (projectData) {
+      setStatus(projectData.status);
+      setSubsidiaryId(projectData.subsidiary?.id || '');
     }
+  }, [projectData]);
+
+  // Transform ProjectWithDetails to Project for child components
+  const project: Project | null = useMemo(() => {
+    if (!projectData) return null;
     return {
-      ...baseProject,
-      jobs: [...baseProject.jobs, ...localJobs].map((job) => ({
-        ...job,
-        deliveryDate: jobDates[job.id]?.deliveryDate ?? job.deliveryDate,
-        orderCloseDate: jobDates[job.id]?.orderCloseDate ?? job.orderCloseDate,
-      })),
+      id: projectData.id,
+      clientName: projectData.clientName,
+      projectName: projectData.projectName,
+      status: projectData.status,
+      totalValue: projectData.totalValue,
+      marginPercent: projectData.marginPercent,
+      jobs: projectData.jobs,
+      createdAt: projectData.createdAt,
+      projectStartDate: projectData.projectStartDate,
     };
-  }, [projectId, jobDates, localJobs]);
+  }, [projectData]);
 
-  const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const [status, setStatus] = useState<ProjectStatus>(project?.status || 'pipeline');
-  const [subsidiary, setSubsidiary] = useState('TFP Limited');
+  // Handler for job date changes - save to Supabase
+  const handleJobDateChange = async (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => {
+    const updateData = field === 'deliveryDate'
+      ? { clientDeliveryDate: value }
+      : { orderCloseDate: value };
 
-  // Handler for job date changes
-  const handleJobDateChange = (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => {
-    setJobDates((prev) => ({
-      ...prev,
-      [jobId]: {
-        ...prev[jobId],
-        [field]: value,
-      },
-    }));
-    // TODO: Save to database
-    console.log(`Updated job ${jobId} ${field} to ${value}`);
+    const success = await updateJob(jobId, updateData);
+    if (success) {
+      refetch(); // Refresh project data
+    }
   };
 
-  // Handler for adding new job
-  const handleJobCreated = (job: Job) => {
-    setLocalJobs((prev) => [...prev, job]);
-    // TODO: Save to database
-    console.log('Job created:', job);
+  // Handler for status change - save to Supabase
+  const handleStatusChange = async (newStatus: ProjectStatus) => {
+    setStatus(newStatus);
+    const dbStatus = newStatus.charAt(0).toUpperCase() + newStatus.slice(1) as 'Pipeline' | 'Appointed' | 'Won' | 'Delivered';
+    await updateProject(projectId, { status: dbStatus });
+    refetch();
   };
 
+  // Handler for subsidiary change - save to Supabase
+  const handleSubsidiaryChange = async (newSubsidiaryId: string) => {
+    setSubsidiaryId(newSubsidiaryId);
+    await updateProject(projectId, { subsidiaryId: newSubsidiaryId });
+    refetch();
+  };
+
+  // Handler for adding new job - save to Supabase
+  const handleJobCreated = async (job: Job) => {
+    const jobId = await createJob({
+      projectId,
+      jobNumber: job.jobNumber,
+      jobName: job.jobName,
+      value: job.value,
+      marginPercent: job.marginPercent,
+      clientDeliveryDate: job.deliveryDate,
+      orderCloseDate: job.orderCloseDate,
+    });
+    if (jobId) {
+      refetch(); // Refresh project data to show new job
+    }
+  };
+
+  // Loading state
+  if (loading) {
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
+        <div className="mb-8">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Dashboard
+          </Link>
+        </div>
+        <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+          <div className="animate-spin w-10 h-10 border-3 border-green-600 border-t-transparent rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-500">Loading project...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
+        <div className="mb-8">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
+            style={{ color: '#285742' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+            </svg>
+            Back to Dashboard
+          </Link>
+        </div>
+        <div className="bg-white rounded-lg border border-red-200 p-12 text-center">
+          <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-red-100 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <h2 className="text-xl font-semibold text-gray-700 mb-2">Error Loading Project</h2>
+          <p className="text-gray-500 mb-4">{error}</p>
+          <button
+            onClick={() => refetch()}
+            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#285742', color: '#ffffff' }}
+          >
+            Try Again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Project not found
   if (!project) {
     return (
       <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
@@ -956,7 +1068,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
             {/* Status Dropdown */}
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as ProjectStatus)}
+              onChange={(e) => handleStatusChange(e.target.value as ProjectStatus)}
               className="px-3 py-2 text-sm font-medium rounded-lg border-2 transition-colors cursor-pointer"
               style={{
                 borderColor: statusOption?.color,
@@ -971,15 +1083,15 @@ export function ProjectHub({ projectId }: { projectId: string }) {
               ))}
             </select>
 
-            {/* Subsidiary Badge */}
+            {/* Subsidiary Dropdown */}
             <select
-              value={subsidiary}
-              onChange={(e) => setSubsidiary(e.target.value)}
+              value={subsidiaryId}
+              onChange={(e) => handleSubsidiaryChange(e.target.value)}
               className="px-3 py-2 text-sm font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 cursor-pointer"
             >
-              {SUBSIDIARY_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
+              {subsidiaries.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
                 </option>
               ))}
             </select>
@@ -1028,7 +1140,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500 mb-1">Furniture Consultant</div>
             <div className="text-lg font-medium" style={{ color: '#100c08' }}>
-              James Wilson
+              {projectData?.furnitureConsultant?.name || '—'}
             </div>
           </div>
           <div>
