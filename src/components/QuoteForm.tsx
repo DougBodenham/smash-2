@@ -2746,6 +2746,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
           selectedItems={getSelectedLineItems()}
           rows={quoteData.rows}
           projectId={projectId || ''}
+          jobId={jobId}
           onClose={() => setShowPOPreviewModal(false)}
           onGenerated={(poRefs) => {
             // Clear selection after generating POs

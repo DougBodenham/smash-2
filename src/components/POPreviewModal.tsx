@@ -8,19 +8,23 @@ import {
   DeliveryAddressType,
   DELIVERY_ADDRESS_PRESETS,
   POCurrency,
+  generatePOReference,
+  getWeekEndingDate,
 } from '@/types/purchaseOrder';
 import {
   groupLineItemsForPO,
   POGrouping,
-  generatePOs,
   getDefaultDeliveryAddress,
 } from '@/data/poStore';
 import { PurchaseOrderPDF } from './pdf/PurchaseOrderPDF';
+import { useCreatePurchaseOrder, getNextPOSequence } from '@/hooks/usePurchaseOrders';
+import { useSuppliers } from '@/hooks/useQuotes';
 
 interface POPreviewModalProps {
   selectedItems: LineItemRow[];
   rows: QuoteRow[];
   projectId: string;
+  jobId?: string; // If provided, saves POs to Supabase
   onClose: () => void;
   onGenerated: (poReferences: string[]) => void;
 }
@@ -29,6 +33,7 @@ export function POPreviewModal({
   selectedItems,
   rows,
   projectId,
+  jobId,
   onClose,
   onGenerated,
 }: POPreviewModalProps) {
@@ -37,6 +42,10 @@ export function POPreviewModal({
   const [customAddress, setCustomAddress] = useState<PODeliveryAddress>(getDefaultDeliveryAddress());
   const [isGenerating, setIsGenerating] = useState(false);
   const [groupings, setGroupings] = useState<POGrouping[]>([]);
+
+  // Supabase hooks
+  const { createPO } = useCreatePurchaseOrder();
+  const { suppliers } = useSuppliers();
 
   // Calculate groupings when selectedItems change
   useEffect(() => {
@@ -55,6 +64,12 @@ export function POPreviewModal({
     } as PODeliveryAddress;
   };
 
+  // Find vendor ID from supplier name
+  const findVendorId = (vendorName: string): string | null => {
+    const supplier = suppliers.find(s => s.name === vendorName);
+    return supplier?.id || null;
+  };
+
   // Handle generation
   const handleGenerate = async () => {
     if (!userInitials.trim()) {
@@ -63,30 +78,155 @@ export function POPreviewModal({
     }
 
     setIsGenerating(true);
+    const generatedReferences: string[] = [];
+
     try {
       const deliveryAddress = getDeliveryAddress();
-      const pos = generatePOs(
-        selectedItems,
-        rows,
-        projectId,
-        deliveryAddress,
-        userInitials.toUpperCase()
-      );
 
-      // Generate PDFs for each PO
-      for (const po of pos) {
-        const blob = await pdf(<PurchaseOrderPDF po={po} />).toBlob();
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `${po.poReference}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
+      // If jobId is provided, save to Supabase
+      if (jobId) {
+        for (const grouping of groupings) {
+          // Get next sequence number
+          const sequence = await getNextPOSequence(jobId);
+          const poReference = generatePOReference(sequence, grouping.jobNumber, userInitials.toUpperCase());
+
+          // Calculate totals
+          const subtotal = grouping.totalValue;
+          const vatRate = 20;
+          const vatAmount = subtotal * (vatRate / 100);
+          const total = subtotal + vatAmount;
+
+          // Find vendor ID
+          const vendorId = findVendorId(grouping.vendorName);
+
+          // Format delivery address
+          const deliveryAddressText = [
+            deliveryAddress.company,
+            deliveryAddress.attnContact ? `Attn: ${deliveryAddress.attnContact}` : null,
+            deliveryAddress.addressLine1,
+            deliveryAddress.addressLine2,
+            deliveryAddress.city,
+            deliveryAddress.postcode,
+            deliveryAddress.country,
+          ].filter(Boolean).join('\n');
+
+          // Create PO in Supabase
+          const poId = await createPO({
+            jobId,
+            poReference,
+            vendorId,
+            deliveryAddressType: deliveryAddress.type || 'other',
+            deliveryAddress: deliveryAddressText,
+            orderDate: new Date().toISOString().split('T')[0],
+            requiredDate: getWeekEndingDate(),
+            currency: grouping.currency,
+            subtotal,
+            vatAmount,
+            total,
+            lineItems: grouping.lineItems.map(item => {
+              const netPrice = item.listPrice * (1 - item.discount / 100);
+              return {
+                lineItemId: item.id,
+                productCode: item.productCode || '',
+                description: item.productName || '',
+                quantity: item.quantity,
+                unitPrice: netPrice,
+                total: netPrice * item.quantity,
+              };
+            }),
+          });
+
+          if (poId) {
+            generatedReferences.push(poReference);
+
+            // Generate PDF for this PO
+            // We need to construct a PO object for the PDF
+            const poPdfData = {
+              id: poId,
+              poReference,
+              sequenceNumber: sequence,
+              jobNumber: grouping.jobNumber,
+              jobDescription: grouping.jobDescription,
+              projectId,
+              vendorName: grouping.vendorName,
+              vendorAddress: {
+                name: grouping.vendorName,
+                addressLine1: '',
+                addressLine2: '',
+                city: '',
+                postcode: '',
+                country: 'United Kingdom',
+                contactName: '',
+                tel: '',
+                mobile: '',
+                email: '',
+              },
+              orderDate: new Date().toISOString().split('T')[0],
+              requiredWeekEnding: getWeekEndingDate(),
+              deliveryAddress,
+              tfpContactEmail: 'orders@tfp.uk.com',
+              tfpContactTel: '+44 (0)20 7613 4440',
+              financeEmail: 'accounts@tfp.uk.com',
+              lineItems: grouping.lineItems.map(item => {
+                const netPrice = item.listPrice * (1 - item.discount / 100);
+                return {
+                  id: item.id,
+                  productCode: item.productCode || '',
+                  description: item.productName || '',
+                  quantity: item.quantity,
+                  unitPrice: netPrice,
+                  total: netPrice * item.quantity,
+                  sourceLineItemId: item.id,
+                };
+              }),
+              currency: grouping.currency,
+              totalExVat: subtotal,
+              vatAmount,
+              vatRate,
+              totalIncVat: total,
+              status: 'draft' as const,
+              createdAt: new Date().toISOString(),
+            };
+
+            const blob = await pdf(<PurchaseOrderPDF po={poPdfData} />).toBlob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${poReference}.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+          }
+        }
+      } else {
+        // Legacy mode - use in-memory store
+        const { generatePOs } = await import('@/data/poStore');
+        const pos = generatePOs(
+          selectedItems,
+          rows,
+          projectId,
+          deliveryAddress,
+          userInitials.toUpperCase()
+        );
+
+        // Generate PDFs for each PO
+        for (const po of pos) {
+          const blob = await pdf(<PurchaseOrderPDF po={po} />).toBlob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `${po.poReference}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+        }
+
+        generatedReferences.push(...pos.map(po => po.poReference));
       }
 
-      onGenerated(pos.map(po => po.poReference));
+      onGenerated(generatedReferences);
     } catch (error) {
       console.error('Error generating POs:', error);
       alert('Error generating Purchase Orders. Please try again.');

@@ -12,10 +12,10 @@ import {
   DELIVERY_ADDRESS_PRESETS,
   PO_CURRENCY_SYMBOLS,
   formatPODate,
+  TFP_PO_CONTACT,
 } from '@/types/purchaseOrder';
-import { getPOById, updatePOStatus, savePO } from '@/data/poStore';
+import { usePurchaseOrder, useUpdatePurchaseOrder, type POLineItem as DbPOLineItem } from '@/hooks/usePurchaseOrders';
 import { PurchaseOrderPDF } from './pdf/PurchaseOrderPDF';
-import { mockProjects, standaloneJobs } from '@/data/mockProjects';
 
 // Status colors
 const statusColors: Record<POStatus, { bg: string; color: string }> = {
@@ -32,28 +32,91 @@ const formatCurrency = (value: number, currency: string): string => {
 };
 
 // Convert date string to input format (YYYY-MM-DD)
-const toInputFormat = (dateStr: string | undefined): string => {
+const toInputFormat = (dateStr: string | undefined | null): string => {
   if (!dateStr) return '';
   const date = new Date(dateStr);
   return date.toISOString().split('T')[0];
 };
 
-// Find job for a given job number
-function findJobForPO(jobNumber: string): { jobId: string; projectId?: string } | null {
-  // Check standalone jobs
-  const standaloneJob = standaloneJobs.find(j => j.jobNumber === jobNumber);
-  if (standaloneJob) {
-    return { jobId: standaloneJob.id };
-  }
+// Transform database PO to frontend PurchaseOrder format
+function transformPOFromDb(
+  dbPO: ReturnType<typeof usePurchaseOrder>['purchaseOrder'],
+  dbLineItems: ReturnType<typeof usePurchaseOrder>['lineItems']
+): PurchaseOrder | null {
+  if (!dbPO) return null;
 
-  // Check project jobs
-  for (const project of mockProjects) {
-    const job = project.jobs.find(j => j.jobNumber === jobNumber);
-    if (job) {
-      return { jobId: job.id, projectId: project.id };
-    }
-  }
-  return null;
+  // Parse delivery address from the string or use preset
+  const deliveryAddressType = (dbPO.deliveryAddressType || 'warehouse') as DeliveryAddressType;
+  const deliveryPreset = DELIVERY_ADDRESS_PRESETS[deliveryAddressType] || DELIVERY_ADDRESS_PRESETS['warehouse'];
+  const deliveryAddress: PODeliveryAddress = {
+    type: deliveryAddressType,
+    company: deliveryPreset.company || '',
+    addressLine1: dbPO.deliveryAddress || deliveryPreset.addressLine1 || '',
+    addressLine2: deliveryPreset.addressLine2 || '',
+    city: deliveryPreset.city || '',
+    postcode: deliveryPreset.postcode || '',
+    country: deliveryPreset.country || 'United Kingdom',
+    attnContact: deliveryPreset.attnContact || '',
+  };
+
+  // Build vendor address from database fields
+  const vendorAddress: POVendorAddress = {
+    name: dbPO.vendorName || '',
+    addressLine1: dbPO.vendorAddress || '',
+    addressLine2: '',
+    city: '',
+    postcode: '',
+    country: 'United Kingdom',
+    contactName: dbPO.vendorContact || '',
+    tel: dbPO.vendorPhone || '',
+    mobile: '',
+    email: dbPO.vendorEmail || '',
+  };
+
+  // Transform line items
+  const lineItems = dbLineItems.map((item) => ({
+    id: item.id,
+    productCode: item.productCode || '',
+    description: item.description || '',
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    total: item.total,
+    sourceLineItemId: item.lineItemId || '',
+  }));
+
+  // Calculate VAT (assume 20% for GBP)
+  const vatRate = dbPO.currency === 'GBP' ? 20 : 0;
+  const totalExVat = dbPO.subtotal;
+  const vatAmount = dbPO.vatAmount;
+  const totalIncVat = dbPO.total;
+
+  return {
+    id: dbPO.id,
+    poReference: dbPO.poReference,
+    sequenceNumber: 1, // Not stored in DB, extract from reference if needed
+    jobNumber: '', // Will be filled from job relation
+    jobDescription: '',
+    projectId: '',
+    vendorName: dbPO.vendorName || 'Unknown Vendor',
+    vendorAddress,
+    orderDate: dbPO.orderDate || new Date().toISOString(),
+    requiredWeekEnding: dbPO.requiredDate || new Date().toISOString(),
+    deliveryAddress,
+    tfpContactEmail: TFP_PO_CONTACT.email,
+    tfpContactTel: TFP_PO_CONTACT.tel,
+    financeEmail: TFP_PO_CONTACT.financeEmail,
+    lineItems,
+    currency: (dbPO.currency || 'GBP') as 'GBP' | 'USD' | 'EUR' | 'INR',
+    totalExVat,
+    vatAmount,
+    vatRate,
+    totalIncVat,
+    status: dbPO.status.toLowerCase() as POStatus,
+    createdAt: dbPO.createdAt,
+    sentAt: dbPO.sentAt || undefined,
+    acknowledgedAt: dbPO.acknowledgedAt || undefined,
+    receivedAt: dbPO.receivedAt || undefined,
+  };
 }
 
 // Editable field component
@@ -90,72 +153,71 @@ function EditableField({
 }
 
 export function PODetail({ poId }: { poId: string }) {
-  const [po, setPO] = useState<PurchaseOrder | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Load PO data
-  useEffect(() => {
-    const loadedPO = getPOById(poId);
-    setPO(loadedPO);
-    setIsLoading(false);
-  }, [poId]);
+  // Fetch PO data from Supabase
+  const { purchaseOrder: dbPO, lineItems: dbLineItems, loading: isLoading, error, refetch } = usePurchaseOrder(poId);
+  const { updatePO } = useUpdatePurchaseOrder();
 
-  // Find job link
-  const jobLink = useMemo(() => {
-    if (!po) return null;
-    return findJobForPO(po.jobNumber);
-  }, [po]);
+  // Transform database format to frontend format
+  const po = useMemo(() => {
+    return transformPOFromDb(dbPO, dbLineItems);
+  }, [dbPO, dbLineItems]);
 
   // Handle status change
-  const handleStatusChange = (newStatus: POStatus) => {
+  const handleStatusChange = async (newStatus: POStatus) => {
     if (!po) return;
-    const updatedPO = updatePOStatus(po.id, newStatus);
-    if (updatedPO) {
-      setPO({ ...updatedPO });
+    const capitalizedStatus = newStatus.charAt(0).toUpperCase() + newStatus.slice(1) as 'Draft' | 'Sent' | 'Acknowledged' | 'Received';
+    const success = await updatePO(po.id, { status: capitalizedStatus });
+    if (success) {
+      refetch();
     }
   };
 
-  // Handle vendor address update
-  const updateVendorAddress = (field: keyof POVendorAddress, value: string) => {
+  // Handle vendor address update (simplified - saves to individual DB fields)
+  const updateVendorAddress = async (field: keyof POVendorAddress, value: string) => {
     if (!po) return;
-    const updatedPO = {
-      ...po,
-      vendorAddress: { ...po.vendorAddress, [field]: value },
+    // Map frontend field names to database field names
+    const fieldMap: Record<string, string> = {
+      addressLine1: 'vendorAddress',
+      contactName: 'vendorContact',
+      email: 'vendorEmail',
+      tel: 'vendorPhone',
     };
-    savePO(updatedPO);
-    setPO(updatedPO);
+    const dbField = fieldMap[field];
+    if (dbField) {
+      await updatePO(po.id, { [dbField]: value });
+      refetch();
+    }
   };
 
   // Handle delivery address type change
-  const updateDeliveryAddressType = (type: DeliveryAddressType) => {
+  const updateDeliveryAddressType = async (type: DeliveryAddressType) => {
     if (!po) return;
     const preset = DELIVERY_ADDRESS_PRESETS[type];
-    const updatedPO = {
-      ...po,
-      deliveryAddress: { ...preset, type } as PODeliveryAddress,
-    };
-    savePO(updatedPO);
-    setPO(updatedPO);
+    // Update delivery address in database
+    await updatePO(po.id, {
+      deliveryAddress: preset.addressLine1 || '',
+    });
+    refetch();
   };
 
-  // Handle delivery address update
-  const updateDeliveryAddress = (field: keyof PODeliveryAddress, value: string) => {
+  // Handle delivery address update (simplified for database storage)
+  const updateDeliveryAddress = async (field: keyof PODeliveryAddress, value: string) => {
     if (!po) return;
-    const updatedPO = {
-      ...po,
-      deliveryAddress: { ...po.deliveryAddress, [field]: value },
-    };
-    savePO(updatedPO);
-    setPO(updatedPO);
+    // Only addressLine1 is stored in the simple delivery_address field
+    if (field === 'addressLine1') {
+      await updatePO(po.id, { deliveryAddress: value });
+      refetch();
+    }
   };
 
   // Handle date updates
-  const updateDate = (field: 'orderDate' | 'requiredWeekEnding', value: string) => {
+  const updateDate = async (field: 'orderDate' | 'requiredWeekEnding', value: string) => {
     if (!po) return;
-    const updatedPO = { ...po, [field]: value };
-    savePO(updatedPO);
-    setPO(updatedPO);
+    const dbField = field === 'orderDate' ? 'orderDate' : 'requiredDate';
+    await updatePO(po.id, { [dbField]: value });
+    refetch();
   };
 
   // Download PDF
@@ -232,13 +294,16 @@ export function PODetail({ poId }: { poId: string }) {
   const nextAction = getNextAction();
   const currencySymbol = PO_CURRENCY_SYMBOLS[po.currency] || '£';
 
+  // Get job ID from database PO
+  const jobId = dbPO?.jobId;
+
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1200px' }}>
       {/* Header */}
       <div className="mb-6">
-        {jobLink ? (
+        {jobId ? (
           <Link
-            href={`/job/${jobLink.jobId}`}
+            href={`/job/${jobId}`}
             className="inline-flex items-center gap-1.5 text-sm font-medium mb-3 transition-colors hover:opacity-80"
             style={{ color: '#7c3aed' }}
           >
@@ -266,7 +331,7 @@ export function PODetail({ poId }: { poId: string }) {
               {po.poReference}
             </h1>
             <p className="text-sm text-gray-500 mt-1">
-              {po.vendorName} • {po.jobNumber}
+              {po.vendorName}
             </p>
           </div>
 
@@ -337,22 +402,17 @@ export function PODetail({ poId }: { poId: string }) {
 
             <div className="mb-4">
               <label className="block text-xs font-medium text-gray-500 mb-1">Job</label>
-              {jobLink ? (
+              {jobId ? (
                 <Link
-                  href={`/job/${jobLink.jobId}`}
+                  href={`/job/${jobId}`}
                   className="text-sm font-medium hover:underline"
                   style={{ color: '#7c3aed' }}
                 >
-                  {po.jobNumber}
+                  View Job
                 </Link>
               ) : (
-                <span className="text-sm font-medium text-gray-700">{po.jobNumber}</span>
+                <span className="text-sm font-medium text-gray-700">—</span>
               )}
-            </div>
-
-            <div className="mb-4">
-              <label className="block text-xs font-medium text-gray-500 mb-1">Job Description</label>
-              <span className="text-sm text-gray-700">{po.jobDescription}</span>
             </div>
 
             <EditableField
