@@ -17,6 +17,8 @@ import { useFloorPlanUpload } from '@/hooks/useFloorPlanUpload';
 import type { FloorPlanAnalysisResult, FloorPlanItem } from '@/lib/floorPlanAnalyzer';
 import { convertPdfToImage } from '@/lib/pdfToImage';
 import { TFPLoader } from '@/components/TFPLoader';
+import { AddToBudgetModal } from '@/components/AddToBudgetModal';
+import type { AnalysisItem } from '@/hooks/useBudgetFromAnalysis';
 
 // Common sources for autocomplete
 const COMMON_SOURCES = [
@@ -1149,6 +1151,12 @@ export function FloorPlansView({ project }: FloorPlansViewProps) {
   } | null>(null);
   const [analyzingPlan, setAnalyzingPlan] = useState<UIFloorPlan | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [budgetModalState, setBudgetModalState] = useState<{
+    isOpen: boolean;
+    items: AnalysisItem[];
+    jobName: string;
+    floorPlanId?: string;
+  }>({ isOpen: false, items: [], jobName: '' });
 
   // Fetch floor plans from Supabase
   const { floorPlansByJob, loading, error, refetch } = useFloorPlans(project.id);
@@ -1238,9 +1246,38 @@ export function FloorPlansView({ project }: FloorPlansViewProps) {
   }, [restoreVersion, refetch]);
 
   const handleAddToBudget = useCallback((items: FloorPlanItem[]) => {
-    console.log('Add items to budget:', items);
-    alert(`${items.length} items ready to add to budget. Budget integration coming soon!`);
+    if (!analyzingPlan) return;
+
+    // Get job name from the plan's job_id
+    const job = project.jobs.find(j => j.id === analyzingPlan.jobId);
+    const jobName = job?.jobName || job?.jobNumber || 'Unknown Floor';
+
+    // Convert FloorPlanItem to AnalysisItem
+    const analysisItems: AnalysisItem[] = items.map(item => ({
+      code: item.code,
+      typology: item.typology,
+      quantity: item.quantity,
+      autoCoded: item.autoCoded,
+    }));
+
+    setBudgetModalState({
+      isOpen: true,
+      items: analysisItems,
+      jobName,
+      floorPlanId: analyzingPlan.id,
+    });
+  }, [analyzingPlan, project.jobs]);
+
+  const handleBudgetModalClose = useCallback(() => {
+    setBudgetModalState({ isOpen: false, items: [], jobName: '' });
+  }, []);
+
+  const handleBudgetSuccess = useCallback((budgetId: string, sectionId: string) => {
+    // Close the analysis modal
     setAnalyzingPlan(null);
+    setBudgetModalState({ isOpen: false, items: [], jobName: '' });
+    // Could navigate to budget tab here if needed
+    console.log('Budget updated:', budgetId, 'Section:', sectionId);
   }, []);
 
   return (
@@ -1383,6 +1420,17 @@ export function FloorPlansView({ project }: FloorPlansViewProps) {
           onAddToBudget={handleAddToBudget}
         />
       )}
+
+      {/* Add to Budget Modal */}
+      <AddToBudgetModal
+        isOpen={budgetModalState.isOpen}
+        onClose={handleBudgetModalClose}
+        projectId={project.id}
+        jobName={budgetModalState.jobName}
+        floorPlanId={budgetModalState.floorPlanId}
+        items={budgetModalState.items}
+        onSuccess={handleBudgetSuccess}
+      />
     </div>
   );
 }
