@@ -1,0 +1,528 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { createClient } from '@supabase/supabase-js';
+import type {
+  Project as DbProject,
+  Job as DbJob,
+  Client,
+  Subsidiary,
+  User
+} from '@/types/database';
+import type { Project, Job, ProjectStatus, FinancialYear } from '@/types/project';
+
+// Create untyped client to avoid strict type checking issues
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+// ===========================================
+// TYPE TRANSFORMERS
+// ===========================================
+
+// Transform database project to frontend format
+function transformProject(
+  dbProject: DbProject & {
+    client?: Client | null;
+    jobs?: DbJob[];
+  }
+): Project {
+  const jobs = (dbProject.jobs || []).map(transformJob);
+  const totalValue = jobs.reduce((sum, j) => sum + j.value, 0);
+  const weightedMargin = jobs.length > 0
+    ? jobs.reduce((sum, j) => sum + (j.value * j.marginPercent), 0) / totalValue
+    : 0;
+
+  return {
+    id: dbProject.id,
+    clientName: dbProject.client?.name || 'Unknown Client',
+    projectName: dbProject.name,
+    status: dbProject.status.toLowerCase() as ProjectStatus,
+    totalValue,
+    marginPercent: weightedMargin,
+    jobs,
+    createdAt: dbProject.created_at,
+    projectStartDate: dbProject.project_start_date || undefined,
+    // Include project's own delivery date as fallback for FY filtering
+    projectDeliveryDate: dbProject.client_delivery_date || undefined,
+  } as Project & { projectDeliveryDate?: string };
+}
+
+// Transform database job to frontend format
+function transformJob(dbJob: DbJob): Job {
+  return {
+    id: dbJob.id,
+    jobNumber: dbJob.job_number,
+    jobName: dbJob.job_name || '',
+    value: dbJob.value,
+    marginPercent: dbJob.margin_percent,
+    projectId: dbJob.project_id || '',
+    orderCloseDate: dbJob.order_close_date || undefined,
+    deliveryDate: dbJob.client_delivery_date || undefined,
+    installationDuration: dbJob.installation_duration,
+    installationDurationUnit: dbJob.installation_duration_unit,
+    installationType: dbJob.installation_type,
+  };
+}
+
+// ===========================================
+// HOOKS
+// ===========================================
+
+// Fetch all projects with client info and jobs
+export function useProjects() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchProjects = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch projects with client relation
+      const { data: projectsData, error: projectsError } = await supabase
+        .from('projects')
+        .select(`
+          *,
+          client:clients(*)
+        `)
+        .order('created_at', { ascending: false });
+
+      if (projectsError) throw projectsError;
+
+      // Fetch jobs for all projects
+      const { data: jobsData, error: jobsError } = await supabase
+        .from('jobs')
+        .select('*')
+        .order('sort_order', { ascending: true });
+
+      if (jobsError) throw jobsError;
+
+      // Group jobs by project
+      const jobsByProject: Record<string, DbJob[]> = {};
+      ((jobsData || []) as DbJob[]).forEach((job) => {
+        if (job.project_id) {
+          if (!jobsByProject[job.project_id]) {
+            jobsByProject[job.project_id] = [];
+          }
+          jobsByProject[job.project_id].push(job);
+        }
+      });
+
+      // Transform to frontend format
+      type ProjectWithClient = DbProject & { client: Client | null };
+      const transformed = ((projectsData || []) as ProjectWithClient[]).map((p) =>
+        transformProject({
+          ...p,
+          jobs: jobsByProject[p.id] || [],
+        })
+      );
+
+      // Debug logging
+      console.log('=== useProjects Debug ===');
+      console.log('Raw projects from DB:', projectsData?.length || 0);
+      console.log('Raw jobs from DB:', jobsData?.length || 0);
+      console.log('Transformed projects:', transformed.length);
+      transformed.forEach(p => {
+        console.log(`- ${p.projectName}: status=${p.status}, jobs=${p.jobs.length}, deliveryDates=${p.jobs.map(j => j.deliveryDate).join(', ')}`);
+      });
+
+      setProjects(transformed);
+    } catch (err) {
+      console.error('Error fetching projects:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch projects');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProjects();
+  }, [fetchProjects]);
+
+  return { projects, loading, error, refetch: fetchProjects };
+}
+
+// Fetch single project with all relations
+export function useProject(id: string) {
+  const [project, setProject] = useState<Project | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchProject = useCallback(async () => {
+    if (!id) {
+      setProject(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch project with client
+      const { data: projectData, error: projectError } = await supabase
+        .from('projects')
+        .select(`
+          *,
+          client:clients(*)
+        `)
+        .eq('id', id)
+        .single();
+
+      if (projectError) throw projectError;
+
+      // Fetch jobs for this project
+      const { data: jobsData, error: jobsError } = await supabase
+        .from('jobs')
+        .select('*')
+        .eq('project_id', id)
+        .order('sort_order', { ascending: true });
+
+      if (jobsError) throw jobsError;
+
+      // Transform to frontend format
+      type ProjectWithClient = DbProject & { client: Client | null };
+      const typedProject = projectData as ProjectWithClient;
+      const typedJobs = (jobsData || []) as DbJob[];
+      const transformed = transformProject({
+        ...typedProject,
+        jobs: typedJobs,
+      });
+
+      setProject(transformed);
+    } catch (err) {
+      console.error('Error fetching project:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch project');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    fetchProject();
+  }, [fetchProject]);
+
+  return { project, loading, error, refetch: fetchProject };
+}
+
+// Create a new project
+export function useCreateProject() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const createProject = async (data: {
+    clientId: string;
+    name: string;
+    subsidiaryId: string;
+    sellingCurrency: string;
+    furnitureConsultantId?: string;
+    status: 'Pipeline' | 'Appointed' | 'Won' | 'Delivered';
+    clientDeliveryDate?: string;
+  }): Promise<string | null> => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const { data: project, error: insertError } = await supabase
+        .from('projects')
+        .insert({
+          name: data.name,
+          client_id: data.clientId,
+          subsidiary_id: data.subsidiaryId,
+          selling_currency: data.sellingCurrency,
+          furniture_consultant_id: data.furnitureConsultantId || null,
+          status: data.status,
+          client_delivery_date: data.clientDeliveryDate || null,
+          ops_closed: false,
+          finance_closed: false,
+        })
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+
+      return project.id;
+    } catch (err) {
+      console.error('Error creating project:', err);
+      setError(err instanceof Error ? err.message : 'Failed to create project');
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return { createProject, loading, error };
+}
+
+// Update a project
+export function useUpdateProject() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const updateProject = async (
+    id: string,
+    data: Partial<{
+      name: string;
+      clientId: string;
+      subsidiaryId: string;
+      sellingCurrency: string;
+      furnitureConsultantId: string | null;
+      status: 'Pipeline' | 'Appointed' | 'Won' | 'Delivered';
+      projectStartDate: string | null;
+      orderCloseDate: string | null;
+      clientDeliveryDate: string | null;
+      headCount: number | null;
+      areaSqft: number | null;
+      invoiceAddress: string | null;
+      deliveryAddress: string | null;
+      opsClosed: boolean;
+      financeClosed: boolean;
+    }>
+  ): Promise<boolean> => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const updateData: Record<string, unknown> = {};
+
+      if (data.name !== undefined) updateData.name = data.name;
+      if (data.clientId !== undefined) updateData.client_id = data.clientId;
+      if (data.subsidiaryId !== undefined) updateData.subsidiary_id = data.subsidiaryId;
+      if (data.sellingCurrency !== undefined) updateData.selling_currency = data.sellingCurrency;
+      if (data.furnitureConsultantId !== undefined) updateData.furniture_consultant_id = data.furnitureConsultantId;
+      if (data.status !== undefined) updateData.status = data.status;
+      if (data.projectStartDate !== undefined) updateData.project_start_date = data.projectStartDate;
+      if (data.orderCloseDate !== undefined) updateData.order_close_date = data.orderCloseDate;
+      if (data.clientDeliveryDate !== undefined) updateData.client_delivery_date = data.clientDeliveryDate;
+      if (data.headCount !== undefined) updateData.head_count = data.headCount;
+      if (data.areaSqft !== undefined) updateData.area_sqft = data.areaSqft;
+      if (data.invoiceAddress !== undefined) updateData.invoice_address = data.invoiceAddress;
+      if (data.deliveryAddress !== undefined) updateData.delivery_address = data.deliveryAddress;
+      if (data.opsClosed !== undefined) updateData.ops_closed = data.opsClosed;
+      if (data.financeClosed !== undefined) updateData.finance_closed = data.financeClosed;
+
+      const { error: updateError } = await supabase
+        .from('projects')
+        .update(updateData)
+        .eq('id', id);
+
+      if (updateError) throw updateError;
+
+      return true;
+    } catch (err) {
+      console.error('Error updating project:', err);
+      setError(err instanceof Error ? err.message : 'Failed to update project');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return { updateProject, loading, error };
+}
+
+// ===========================================
+// REFERENCE DATA HOOKS
+// ===========================================
+
+// Fetch clients for dropdown
+export function useClients() {
+  const [clients, setClients] = useState<Client[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function fetchClients() {
+      try {
+        const { data, error: fetchError } = await supabase
+          .from('clients')
+          .select('*')
+          .order('name');
+
+        if (fetchError) throw fetchError;
+        setClients(data || []);
+      } catch (err) {
+        console.error('Error fetching clients:', err);
+        setError(err instanceof Error ? err.message : 'Failed to fetch clients');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchClients();
+  }, []);
+
+  return { clients, loading, error };
+}
+
+// Fetch subsidiaries for dropdown
+export function useSubsidiaries() {
+  const [subsidiaries, setSubsidiaries] = useState<Subsidiary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function fetchSubsidiaries() {
+      try {
+        const { data, error: fetchError } = await supabase
+          .from('subsidiaries')
+          .select('*')
+          .order('name');
+
+        if (fetchError) throw fetchError;
+        setSubsidiaries(data || []);
+      } catch (err) {
+        console.error('Error fetching subsidiaries:', err);
+        setError(err instanceof Error ? err.message : 'Failed to fetch subsidiaries');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchSubsidiaries();
+  }, []);
+
+  return { subsidiaries, loading, error };
+}
+
+// Fetch users for dropdown (e.g., Furniture Consultants)
+export function useUsers() {
+  const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function fetchUsers() {
+      try {
+        const { data, error: fetchError } = await supabase
+          .from('users')
+          .select('*')
+          .order('name');
+
+        if (fetchError) throw fetchError;
+        setUsers(data || []);
+      } catch (err) {
+        console.error('Error fetching users:', err);
+        setError(err instanceof Error ? err.message : 'Failed to fetch users');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchUsers();
+  }, []);
+
+  return { users, loading, error };
+}
+
+// ===========================================
+// UTILITY FUNCTIONS (also exported)
+// ===========================================
+
+// Financial year utilities
+export const financialYears: FinancialYear[] = [
+  { label: 'FY 2025/26', startDate: '2025-07-01', endDate: '2026-06-30' },
+  { label: 'FY 2024/25', startDate: '2024-07-01', endDate: '2025-06-30' },
+  { label: 'FY 2023/24', startDate: '2023-07-01', endDate: '2024-06-30' },
+];
+
+export function getCurrentFY(): FinancialYear {
+  const now = new Date();
+  const month = now.getMonth();
+  const year = now.getFullYear();
+
+  if (month < 6) {
+    return {
+      label: `FY ${year - 1}/${year.toString().slice(-2)}`,
+      startDate: `${year - 1}-07-01`,
+      endDate: `${year}-06-30`
+    };
+  }
+  return {
+    label: `FY ${year}/${(year + 1).toString().slice(-2)}`,
+    startDate: `${year}-07-01`,
+    endDate: `${year + 1}-06-30`
+  };
+}
+
+export function isDateInFY(dateStr: string | undefined, fy: FinancialYear): boolean {
+  if (!dateStr) return false;
+  const date = new Date(dateStr);
+  const start = new Date(fy.startDate);
+  const end = new Date(fy.endDate);
+  return date >= start && date <= end;
+}
+
+export function getProjectDeliveryDate(project: Project): string | undefined {
+  // First try to get delivery date from jobs
+  const jobDates = project.jobs
+    .map((j) => j.deliveryDate)
+    .filter((d): d is string => !!d)
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+
+  if (jobDates.length > 0) {
+    return jobDates[0];
+  }
+
+  // Fall back to project's own delivery date if no jobs have dates
+  // Access the raw project data if available (stored during transform)
+  return (project as Project & { projectDeliveryDate?: string }).projectDeliveryDate;
+}
+
+export function isProjectInFY(project: Project, fy: FinancialYear): boolean {
+  const deliveryDate = getProjectDeliveryDate(project);
+
+  // If project has a delivery date, check if it's in the FY
+  if (deliveryDate) {
+    return isDateInFY(deliveryDate, fy);
+  }
+
+  // If no delivery date at all, show in CURRENT FY (don't hide projects with no dates)
+  const currentFY = getCurrentFY();
+  return fy.label === currentFY.label;
+}
+
+export function getProjectsByStatus(projects: Project[], status: ProjectStatus): Project[] {
+  return projects.filter(p => p.status === status);
+}
+
+export function getProjectsByStatusAndFY(projects: Project[], status: ProjectStatus, fy: FinancialYear): Project[] {
+  return projects.filter(p => p.status === status && isProjectInFY(p, fy));
+}
+
+export function groupProjectsByClient(projects: Project[]): Record<string, Project[]> {
+  return projects.reduce((acc, project) => {
+    if (!acc[project.clientName]) {
+      acc[project.clientName] = [];
+    }
+    acc[project.clientName].push(project);
+    return acc;
+  }, {} as Record<string, Project[]>);
+}
+
+export function calculateProfit(value: number, marginPercent: number): number {
+  return (marginPercent / 100) * value;
+}
+
+export function calculateDashboardSummary(projects: Project[], fy?: FinancialYear) {
+  const calcStatusSummary = (status: ProjectStatus) => {
+    const filtered = fy
+      ? getProjectsByStatusAndFY(projects, status, fy)
+      : getProjectsByStatus(projects, status);
+    const totalValue = filtered.reduce((sum, p) => sum + p.totalValue, 0);
+    const totalProfit = filtered.reduce((sum, p) => sum + calculateProfit(p.totalValue, p.marginPercent), 0);
+    const avgMargin = filtered.length > 0
+      ? filtered.reduce((sum, p) => sum + p.marginPercent, 0) / filtered.length
+      : 0;
+    return { totalValue, totalProfit, avgMargin, projectCount: filtered.length };
+  };
+
+  return {
+    pipeline: calcStatusSummary('pipeline'),
+    appointed: calcStatusSummary('appointed'),
+    won: calcStatusSummary('won'),
+    delivered: calcStatusSummary('delivered'),
+  };
+}

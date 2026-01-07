@@ -2,18 +2,17 @@
 
 import { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { Project, Job, ProjectStatus } from '@/types/project';
+import { Project, Job, ProjectStatus, FinancialYear } from '@/types/project';
 import {
+  useProjects,
   financialYears,
   getCurrentFY,
   getProjectsByStatusAndFY,
   groupProjectsByClient,
   calculateDashboardSummary,
   calculateProfit,
-  getProjectsByFY,
-  getStandaloneJobsByFY,
-} from '@/data/mockProjects';
-import { FinancialYear } from '@/types/project';
+  isProjectInFY,
+} from '@/hooks/useProjects';
 import { CreateProjectModal } from './CreateProjectModal';
 import { QuickOrderModal } from './QuickOrderModal';
 
@@ -635,11 +634,28 @@ export function Dashboard() {
   const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
   const [showQuickOrderModal, setShowQuickOrderModal] = useState(false);
 
+  // Fetch projects from Supabase
+  const { projects: allProjects, loading, error, refetch } = useProjects();
+
+  // Debug logging
+  useEffect(() => {
+    console.log('=== Dashboard Debug ===');
+    console.log('Selected FY:', selectedFY);
+    console.log('All projects:', allProjects.length);
+    allProjects.forEach(p => {
+      const inFY = isProjectInFY(p, selectedFY);
+      console.log(`- ${p.projectName}: status=${p.status}, inFY=${inFY}`);
+    });
+  }, [allProjects, selectedFY]);
+
   // Calculate summary for selected FY
-  const summary = useMemo(() => calculateDashboardSummary(selectedFY), [selectedFY]);
+  const summary = useMemo(() => calculateDashboardSummary(allProjects, selectedFY), [allProjects, selectedFY]);
 
   // Check if there are any projects in selected FY
-  const totalProjectsInFY = useMemo(() => getProjectsByFY(selectedFY).length, [selectedFY]);
+  const totalProjectsInFY = useMemo(() =>
+    allProjects.filter(p => isProjectInFY(p, selectedFY)).length,
+    [allProjects, selectedFY]
+  );
 
   // Handler for job date changes (local state for now)
   const handleJobDateChange = (jobId: string, field: 'deliveryDate' | 'orderCloseDate', value: string) => {
@@ -667,21 +683,13 @@ export function Dashboard() {
   };
 
   // Filter projects by status AND selected FY
-  const pipelineProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('pipeline', selectedFY)), [jobDates, selectedFY]);
-  const appointedProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('appointed', selectedFY)), [jobDates, selectedFY]);
-  const wonProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('won', selectedFY)), [jobDates, selectedFY]);
-  const deliveredProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY('delivered', selectedFY)), [jobDates, selectedFY]);
+  const pipelineProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY(allProjects, 'pipeline', selectedFY)), [allProjects, jobDates, selectedFY]);
+  const appointedProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY(allProjects, 'appointed', selectedFY)), [allProjects, jobDates, selectedFY]);
+  const wonProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY(allProjects, 'won', selectedFY)), [allProjects, jobDates, selectedFY]);
+  const deliveredProjects = useMemo(() => applyDateOverrides(getProjectsByStatusAndFY(allProjects, 'delivered', selectedFY)), [allProjects, jobDates, selectedFY]);
 
-  // Get standalone jobs (Quick Orders) for selected FY
-  const standaloneJobs = useMemo(() => {
-    const jobs = getStandaloneJobsByFY(selectedFY);
-    // Apply any local date overrides
-    return jobs.map(job => ({
-      ...job,
-      deliveryDate: jobDates[job.id]?.deliveryDate ?? job.deliveryDate,
-      orderCloseDate: jobDates[job.id]?.orderCloseDate ?? job.orderCloseDate,
-    }));
-  }, [selectedFY, jobDates]);
+  // Quick Orders placeholder (standalone jobs would need separate table/handling)
+  const standaloneJobs: Job[] = useMemo(() => [], []);
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: '1400px' }}>
@@ -744,6 +752,9 @@ export function Dashboard() {
       <CreateProjectModal
         isOpen={showCreateProjectModal}
         onClose={() => setShowCreateProjectModal(false)}
+        onProjectCreated={() => {
+          refetch();
+        }}
       />
 
       {/* Quick Order Modal */}
@@ -752,7 +763,37 @@ export function Dashboard() {
         onClose={() => setShowQuickOrderModal(false)}
       />
 
+      {/* Loading State */}
+      {loading && (
+        <div className="bg-white rounded-lg border border-gray-200 p-12 text-center mb-8">
+          <div className="w-12 h-12 mx-auto mb-4 border-4 border-gray-200 border-t-green-600 rounded-full animate-spin"></div>
+          <p className="text-sm text-gray-500">Loading projects from Supabase...</p>
+        </div>
+      )}
+
+      {/* Error State */}
+      {error && (
+        <div className="bg-red-50 rounded-lg border border-red-200 p-6 mb-8">
+          <div className="flex items-center gap-3">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <div>
+              <h3 className="font-medium text-red-800">Failed to load projects</h3>
+              <p className="text-sm text-red-600">{error}</p>
+            </div>
+          </div>
+          <button
+            onClick={() => refetch()}
+            className="mt-4 px-4 py-2 text-sm font-medium text-red-700 bg-red-100 rounded-lg hover:bg-red-200 transition-colors"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
       {/* Summary Cards */}
+      {!loading && !error && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <SummaryCard
           title="Pipeline"
@@ -791,9 +832,10 @@ export function Dashboard() {
           bgColor="#f9fafb"
         />
       </div>
+      )}
 
       {/* Status Sections or Empty State */}
-      {totalProjectsInFY === 0 ? (
+      {!loading && !error && totalProjectsInFY === 0 ? (
         <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
           <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
             <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -808,7 +850,7 @@ export function Dashboard() {
             Try selecting a different financial year to view projects.
           </p>
         </div>
-      ) : (
+      ) : !loading && !error ? (
         <div className="space-y-4">
           <StatusSection
             title="Pipeline"
@@ -844,7 +886,7 @@ export function Dashboard() {
             />
           )}
         </div>
-      )}
+      ) : null}
 
       {/* Footer spacing */}
       <div className="h-8"></div>
