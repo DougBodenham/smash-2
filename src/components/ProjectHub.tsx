@@ -18,6 +18,7 @@ import type { Budget } from '@/types/budget';
 import { ProgrammeView } from './ProgrammeView';
 import { MoodboardView } from './MoodboardView';
 import { TasksView, getIncompleteTaskCount } from './TasksView';
+import { FloorPlansView } from './FloorPlansView';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -81,7 +82,7 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] =
 const SUBSIDIARY_OPTIONS = ['TFP Limited', 'TFP BV', 'TFP LLC', 'TFP India'];
 
 // Tab type
-type TabId = 'overview' | 'budgets' | 'programme' | 'moodboard' | 'tasks' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
+type TabId = 'overview' | 'budgets' | 'programme' | 'moodboard' | 'tasks' | 'floor-plans' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
 
 interface Tab {
   id: TabId;
@@ -96,6 +97,7 @@ const TABS: Tab[] = [
   { id: 'programme', label: 'Programme' },
   { id: 'moodboard', label: 'Moodboard' },
   { id: 'tasks', label: 'Tasks', showCount: true },
+  { id: 'floor-plans', label: 'Floor Plans' },
   { id: 'quotes', label: 'Quotes' },
   { id: 'purchasing', label: 'Purchasing' },
   { id: 'delivery', label: 'Delivery', disabled: true },
@@ -1083,6 +1085,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
         {activeTab === 'programme' && <ProgrammeView project={project} />}
         {activeTab === 'moodboard' && <MoodboardView project={project} />}
         {activeTab === 'tasks' && <TasksView project={project} />}
+        {activeTab === 'floor-plans' && <FloorPlansView project={project} />}
         {activeTab === 'quotes' && <QuotesTab project={project} hasMasterSchedule={hasMasterSchedule} />}
         {activeTab === 'purchasing' && <PurchasingTab project={project} />}
         {activeTab === 'delivery' && <ComingSoonTab tabName="Delivery" />}
