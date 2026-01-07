@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { pdf } from '@react-pdf/renderer';
 import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency, SellingCurrency, TFPSubsidiary, OpsAdminPercent } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
@@ -8,14 +8,18 @@ import { PRODUCT_CATEGORIES } from '@/config/categories';
 import { SUPPLIERS, getVendorDisplayName } from '@/config/suppliers';
 import Image from 'next/image';
 import Link from 'next/link';
-import { mockProjects } from '@/data/mockProjects';
 import {
-  getScheduleRows,
-  saveScheduleRows,
-  initializeScheduleFromJobs,
-  syncHeadingToJob,
-} from '@/data/scheduleStore';
+  useQuoteForJob,
+  useCreateQuote,
+  useSaveQuoteHeader,
+  useSaveLineItems,
+  useSuppliers,
+  useUpdateJobTotals,
+  type QuoteLineItem,
+} from '@/hooks/useQuotes';
+import { useJob, useSubsidiaries } from '@/hooks/useProjects';
 import { hasLineItemPO, getPOForLineItem } from '@/data/poStore';
+import { syncHeadingToJob } from '@/data/scheduleStore';
 import { POPreviewModal } from './POPreviewModal';
 import { SortableList, SortableRow, DragHandle, DragHandleCell } from './dnd';
 import { arrayMove } from '@dnd-kit/sortable';
@@ -23,6 +27,7 @@ import { Portal } from './Portal';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
+  jobId?: string; // If provided, works with a specific job's quote in Supabase
 }
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
@@ -936,16 +941,42 @@ function InsertMenu({
   );
 }
 
-export function QuoteForm({ projectId }: QuoteFormProps) {
-  // Find project if projectId is provided
-  const project = projectId ? mockProjects.find((p) => p.id === projectId) : null;
+export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
+  // Fetch job data if jobId is provided (for Supabase mode)
+  const { job: jobData, loading: jobLoading } = useJob(jobId || '');
+
+  // Fetch quote data from Supabase if jobId is provided
+  const {
+    quote: supabaseQuote,
+    lineItems: supabaseLineItems,
+    loading: quoteLoading,
+    saveStatus,
+    setSaveStatus,
+    refetch: refetchQuote,
+  } = useQuoteForJob(jobId || null);
+
+  // Hooks for saving to Supabase
+  const { createQuote } = useCreateQuote();
+  const { saveQuoteHeader } = useSaveQuoteHeader();
+  const { saveAllLineItems, deleteLineItem } = useSaveLineItems();
+  const { updateJobTotals } = useUpdateJobTotals();
+
+  // Fetch subsidiaries from Supabase
+  const { subsidiaries } = useSubsidiaries();
+
+  // Fetch suppliers from Supabase
+  const { suppliers } = useSuppliers();
+
+  // Derive project/client info from job data when in Supabase mode
+  const clientName = jobData?.project?.client?.name || '';
+  const projectName = jobData?.project?.name || '';
 
   const [quoteData, setQuoteData] = useState<QuoteData>({
     referenceNumber: '',
     subsidiary: 'TFP Limited',
     sellingCurrency: 'GBP',
-    clientName: project?.clientName || '',
-    projectName: project?.projectName || '',
+    clientName: '',
+    projectName: '',
     quoteDate: new Date().toISOString().split('T')[0],
     invoiceAddress: emptyAddress(),
     deliveryAddress: emptyAddress(),
@@ -962,44 +993,279 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
   const [isInitialized, setIsInitialized] = useState(false);
   const [selectedForPO, setSelectedForPO] = useState<Set<string>>(new Set());
   const [showPOPreviewModal, setShowPOPreviewModal] = useState(false);
+  const [quoteId, setQuoteId] = useState<string | null>(null);
 
-  // Initialize from schedule store or project jobs
+  // Track if we have unsaved changes
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Convert Supabase line items to QuoteRow format
+  const convertFromSupabase = useCallback((items: typeof supabaseLineItems): QuoteRow[] => {
+    return items.map(item => {
+      if (item.rowType === 'heading') {
+        return {
+          id: item.id,
+          type: 'heading' as const,
+          jobNumber: item.jobNumber || '',
+          title: item.description || '',
+        };
+      } else if (item.rowType === 'subheading') {
+        return {
+          id: item.id,
+          type: 'subheading' as const,
+          title: item.description || '',
+        };
+      } else {
+        return {
+          id: item.id,
+          type: 'lineItem' as const,
+          jobNumber: item.jobNumber || '',
+          jobNumberInherited: true,
+          productCode: item.productCode || '',
+          productName: item.description || '',
+          vendor: item.vendorId || '',
+          category: item.category || '',
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          listPrice: item.listPrice,
+          discount: item.discountPercent,
+          margin: item.marginPercent,
+          gpa: item.gpaPercent,
+          opsAdminPercent: item.opsAdminPercent as OpsAdminPercent,
+          purchasingCurrency: item.purchasingCurrency as PurchasingCurrency,
+          exchangeRate: item.exchangeRate,
+          supplierDeliveryCost: item.supplierDeliveryCost,
+          image: item.productImageUrl || undefined,
+          fabricImage: item.fabricImageUrl || undefined,
+        };
+      }
+    });
+  }, []);
+
+  // Convert QuoteRow to Supabase format
+  const convertToSupabase = useCallback((rows: QuoteRow[], qId: string): Omit<QuoteLineItem, 'quoteId'>[] => {
+    return rows.map((row, index) => {
+      const baseItem = {
+        id: row.id,
+        sortOrder: index,
+      };
+
+      if (row.type === 'heading') {
+        return {
+          ...baseItem,
+          rowType: 'heading' as const,
+          jobNumber: row.jobNumber,
+          description: row.title,
+          productCode: null,
+          vendorId: null,
+          category: null,
+          quantity: 0,
+          listPrice: 0,
+          discountPercent: 0,
+          netPrice: 0,
+          purchasingCurrency: 'GBP',
+          exchangeRate: 1,
+          netCost: 0,
+          supplierDeliveryCost: 0,
+          supplierDeliveryCostGbp: 0,
+          marginPercent: 0,
+          unitPrice: 0,
+          marginValue: 0,
+          gpaPercent: 0,
+          gpaValue: 0,
+          totalProfit: 0,
+          revisedMarginPercent: 0,
+          opsAdminPercent: 0,
+          opsAdminValue: 0,
+          lineTotal: 0,
+          productImageUrl: null,
+          fabricImageUrl: null,
+          opsComplete: false,
+          poReference: null,
+        };
+      } else if (row.type === 'subheading') {
+        return {
+          ...baseItem,
+          rowType: 'subheading' as const,
+          jobNumber: null,
+          description: row.title,
+          productCode: null,
+          vendorId: null,
+          category: null,
+          quantity: 0,
+          listPrice: 0,
+          discountPercent: 0,
+          netPrice: 0,
+          purchasingCurrency: 'GBP',
+          exchangeRate: 1,
+          netCost: 0,
+          supplierDeliveryCost: 0,
+          supplierDeliveryCostGbp: 0,
+          marginPercent: 0,
+          unitPrice: 0,
+          marginValue: 0,
+          gpaPercent: 0,
+          gpaValue: 0,
+          totalProfit: 0,
+          revisedMarginPercent: 0,
+          opsAdminPercent: 0,
+          opsAdminValue: 0,
+          lineTotal: 0,
+          productImageUrl: null,
+          fabricImageUrl: null,
+          opsComplete: false,
+          poReference: null,
+        };
+      } else {
+        const lineTotal = row.quantity * row.unitPrice;
+        const netPrice = row.listPrice * (1 - row.discount / 100);
+        const netCost = netPrice * row.exchangeRate;
+        const marginValue = row.unitPrice - netCost;
+        const gpaValue = lineTotal * (row.gpa / 100);
+        const opsAdminValue = lineTotal * (row.opsAdminPercent / 100);
+        const totalProfit = (marginValue * row.quantity) - opsAdminValue;
+
+        return {
+          ...baseItem,
+          rowType: 'item' as const,
+          jobNumber: row.jobNumber,
+          description: row.productName,
+          productCode: row.productCode,
+          vendorId: row.vendor || null,
+          category: row.category,
+          quantity: row.quantity,
+          listPrice: row.listPrice,
+          discountPercent: row.discount,
+          netPrice: netPrice,
+          purchasingCurrency: row.purchasingCurrency,
+          exchangeRate: row.exchangeRate,
+          netCost: netCost,
+          supplierDeliveryCost: row.supplierDeliveryCost,
+          supplierDeliveryCostGbp: row.supplierDeliveryCost * row.exchangeRate,
+          marginPercent: row.margin,
+          unitPrice: row.unitPrice,
+          marginValue: marginValue,
+          gpaPercent: row.gpa,
+          gpaValue: gpaValue,
+          totalProfit: totalProfit,
+          revisedMarginPercent: row.margin,
+          opsAdminPercent: row.opsAdminPercent,
+          opsAdminValue: opsAdminValue,
+          lineTotal: lineTotal,
+          productImageUrl: row.image || null,
+          fabricImageUrl: row.fabricImage || null,
+          opsComplete: false,
+          poReference: null,
+        };
+      }
+    });
+  }, []);
+
+  // Initialize from Supabase when jobId is provided
   useEffect(() => {
-    if (projectId && !isInitialized) {
-      // Try to load existing schedule, or initialize from jobs
-      let rows = getScheduleRows(projectId);
-      if (rows.length === 0) {
-        rows = initializeScheduleFromJobs(projectId);
+    if (jobId && !quoteLoading && !isInitialized) {
+      if (supabaseQuote && supabaseLineItems.length > 0) {
+        // Load from Supabase
+        const rows = convertFromSupabase(supabaseLineItems);
+        setQuoteData((prev) => ({
+          ...prev,
+          clientName,
+          projectName,
+          referenceNumber: supabaseQuote.quoteReference,
+          sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
+          rows: rows.length > 0 ? rows : [emptyLineItem()],
+        }));
+        setQuoteId(supabaseQuote.id);
+      } else {
+        // No existing quote - start fresh
+        setQuoteData((prev) => ({
+          ...prev,
+          clientName,
+          projectName,
+          referenceNumber: generateReferenceNumber(),
+          rows: [emptyLineItem()],
+        }));
       }
-
-      // If still no rows after initialization, add an empty line item
-      if (rows.length === 0) {
-        rows = [emptyLineItem()];
-      }
-
-      setQuoteData((prev) => ({
-        ...prev,
-        clientName: project?.clientName || prev.clientName,
-        projectName: project?.projectName || prev.projectName,
-        rows,
-        referenceNumber: generateReferenceNumber(),
-      }));
-      setIsInitialized(true);
-    } else if (!projectId && !isInitialized) {
-      setQuoteData((prev) => ({
-        ...prev,
-        referenceNumber: generateReferenceNumber(),
-      }));
       setIsInitialized(true);
     }
-  }, [projectId, project, isInitialized]);
+  }, [jobId, quoteLoading, supabaseQuote, supabaseLineItems, clientName, projectName, isInitialized, convertFromSupabase]);
 
-  // Save schedule to store when rows change (debounced)
+  // Auto-save to Supabase when in job mode (debounced)
   useEffect(() => {
-    if (projectId && isInitialized) {
-      saveScheduleRows(projectId, quoteData.rows);
+    if (!jobId || !isInitialized || !hasUnsavedChanges) return;
+
+    // Clear existing timeout
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
     }
-  }, [projectId, quoteData.rows, isInitialized]);
+
+    // Set new timeout for auto-save
+    saveTimeoutRef.current = setTimeout(async () => {
+      setSaveStatus('saving');
+
+      try {
+        let currentQuoteId = quoteId;
+
+        // Create quote if it doesn't exist
+        if (!currentQuoteId) {
+          currentQuoteId = await createQuote({
+            jobId,
+            quoteReference: quoteData.referenceNumber,
+            sellingCurrency: quoteData.sellingCurrency,
+          });
+          if (currentQuoteId) {
+            setQuoteId(currentQuoteId);
+          }
+        }
+
+        if (currentQuoteId) {
+          // Save line items
+          const supabaseItems = convertToSupabase(quoteData.rows, currentQuoteId);
+          await saveAllLineItems(currentQuoteId, supabaseItems as QuoteLineItem[]);
+
+          // Calculate and update job totals
+          const lineItems = quoteData.rows.filter(r => r.type === 'lineItem') as LineItemRow[];
+          const totalValue = lineItems.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
+          const totalProfit = lineItems.reduce((sum, item) => {
+            const netCost = item.listPrice * (1 - item.discount / 100) * item.exchangeRate;
+            const marginValue = item.unitPrice - netCost;
+            return sum + (marginValue * item.quantity);
+          }, 0);
+
+          await updateJobTotals(jobId, totalValue, totalProfit);
+
+          setSaveStatus('saved');
+          setHasUnsavedChanges(false);
+
+          // Reset to idle after 2 seconds
+          setTimeout(() => setSaveStatus('idle'), 2000);
+        }
+      } catch (err) {
+        console.error('Auto-save error:', err);
+        setSaveStatus('error');
+      }
+    }, 2000); // 2 second debounce
+
+    return () => {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+      }
+    };
+  }, [jobId, isInitialized, hasUnsavedChanges, quoteId, quoteData, createQuote, saveAllLineItems, updateJobTotals, convertToSupabase, setSaveStatus]);
+
+  // Warn user before navigating away with unsaved changes
+  useEffect(() => {
+    if (!jobId || !hasUnsavedChanges) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
+      return e.returnValue;
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [jobId, hasUnsavedChanges]);
 
   // Copy invoice address to delivery when checkbox is toggled
   useEffect(() => {
@@ -1056,8 +1322,6 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
 
   const updateRow = (id: string, field: string, value: string | number | boolean) => {
     setQuoteData((prev) => {
-      let updatedHeading: HeadingRow | null = null;
-
       let updatedRows = prev.rows.map((row) => {
         if (row.id !== id) return row;
 
@@ -1081,8 +1345,7 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
 
           return updatedItem;
         } else if (row.type === 'heading') {
-          updatedHeading = { ...row, [field]: value } as HeadingRow;
-          return updatedHeading;
+          return { ...row, [field]: value } as HeadingRow;
         } else {
           return { ...row, [field]: value } as SubheadingRow;
         }
@@ -1094,13 +1357,13 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
         updatedRows = propagateJobNumbers(updatedRows);
       }
 
-      // Sync heading changes to job (outside of state update)
-      if (updatedHeading && projectId && (field === 'jobNumber' || field === 'title')) {
-        setTimeout(() => syncHeadingToJob(projectId, updatedHeading!), 0);
-      }
-
       return { ...prev, rows: updatedRows };
     });
+
+    // Trigger auto-save when in Supabase mode
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   const updateLineItemImage = (id: string, image: string | undefined) => {
@@ -1165,6 +1428,10 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
     if (projectId) {
       syncHeadingToJob(projectId, newHeading);
     }
+    // Trigger auto-save in Supabase mode
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   const addSubheading = () => {
@@ -1172,6 +1439,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
       ...prev,
       rows: [...prev.rows, emptySubheading()],
     }));
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   const addLineItem = () => {
@@ -1180,6 +1450,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
       const newRows = [...prev.rows, newItem];
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   // Insert a heading below a specific index
@@ -1196,6 +1469,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
     if (projectId) {
       syncHeadingToJob(projectId, newHeading);
     }
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   // Insert a subheading below a specific index
@@ -1208,6 +1484,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
     });
     setFocusRowId(newSubheading.id);
     setInsertMenuOpenFor(null);
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   // Insert a line item below a specific index
@@ -1220,6 +1499,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
     });
     setFocusRowId(newItem.id);
     setInsertMenuOpenFor(null);
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   const removeRow = (id: string) => {
@@ -1229,6 +1511,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
       ...prev,
       rows: propagateJobNumbers(prev.rows.filter((row) => row.id !== id)),
     }));
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   const duplicateRow = (index: number) => {
@@ -1248,6 +1533,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
 
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   const moveRow = (index: number, direction: 'up' | 'down') => {
@@ -1259,6 +1547,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
       [rows[index], rows[newIndex]] = [rows[newIndex], rows[index]];
       return { ...prev, rows: propagateJobNumbers(rows) };
     });
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   // Handle drag and drop reorder
@@ -1267,6 +1558,9 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
       const newRows = arrayMove(prev.rows, oldIndex, newIndex);
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
   };
 
   // Toggle collapse state for a heading
@@ -1453,9 +1747,25 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
           </svg>
           Back to Dashboard
         </Link>
-        <h1 className="text-3xl font-bold" style={{ color: '#100c08' }}>
-          Quote Generator
-        </h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-3xl font-bold" style={{ color: '#100c08' }}>
+            Quote Generator
+          </h1>
+          {/* Save status indicator for Supabase mode */}
+          {jobId && (
+            <span className={`text-sm px-2 py-1 rounded ${
+              saveStatus === 'saving' ? 'bg-yellow-100 text-yellow-700' :
+              saveStatus === 'saved' ? 'bg-green-100 text-green-700' :
+              saveStatus === 'error' ? 'bg-red-100 text-red-700' :
+              'bg-gray-100 text-gray-500'
+            }`}>
+              {saveStatus === 'saving' ? 'Saving...' :
+               saveStatus === 'saved' ? 'Saved' :
+               saveStatus === 'error' ? 'Error saving' :
+               ''}
+            </span>
+          )}
+        </div>
         <p className="mt-1" style={{ color: '#285742' }}>
           The Furniture Practice
         </p>
@@ -1746,6 +2056,10 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
         </div>
 
         <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6" style={{ scrollBehavior: 'smooth' }}>
+          <SortableList
+            items={quoteData.rows}
+            onReorder={handleDragReorder}
+          >
           <table className="w-full text-sm" style={{ minWidth: '2600px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
@@ -1855,10 +2169,6 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                 <th style={{ width: '40px', minWidth: '40px' }}></th>
               </tr>
             </thead>
-            <SortableList
-              items={quoteData.rows}
-              onReorder={handleDragReorder}
-            >
             <tbody>
               {quoteData.rows.map((row, index) => {
                 const isFirst = index === 0;
@@ -2279,8 +2589,8 @@ export function QuoteForm({ projectId }: QuoteFormProps) {
                 );
               })}
             </tbody>
-            </SortableList>
           </table>
+          </SortableList>
         </div>
 
         {/* Totals */}

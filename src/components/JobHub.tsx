@@ -287,16 +287,14 @@ function QuotesTab({ jobId, projectId }: { jobId: string; projectId?: string }) 
           </svg>
         </div>
         <h3 className="text-lg font-semibold text-gray-700 mb-2">No Quotes Yet</h3>
-        <p className="text-sm text-gray-500 mb-6">Create a quote in the Master Schedule to get started.</p>
-        {projectId && (
-          <Link
-            href={`/quote/${projectId}`}
-            className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
-            style={{ backgroundColor: '#285742', color: '#ffffff' }}
-          >
-            Go to Master Schedule
-          </Link>
-        )}
+        <p className="text-sm text-gray-500 mb-6">Create a quote to get started.</p>
+        <Link
+          href={`/quote/job/${jobId}`}
+          className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
+          style={{ backgroundColor: '#285742', color: '#ffffff' }}
+        >
+          Create Quote
+        </Link>
       </div>
     );
   }
@@ -309,17 +307,15 @@ function QuotesTab({ jobId, projectId }: { jobId: string; projectId?: string }) 
           {quotes.length} quote version{quotes.length !== 1 ? 's' : ''}
         </div>
         <div className="flex gap-2">
-          {projectId && (
-            <Link
-              href={`/quote/${projectId}`}
-              className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
-              style={{ backgroundColor: '#285742', color: '#ffffff' }}
-              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
-              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
-            >
-              Edit in Schedule
-            </Link>
-          )}
+          <Link
+            href={`/quote/job/${jobId}`}
+            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
+            style={{ backgroundColor: '#285742', color: '#ffffff' }}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
+          >
+            Open in Quote Generator
+          </Link>
         </div>
       </div>
 
@@ -374,9 +370,9 @@ function QuotesTab({ jobId, projectId }: { jobId: string; projectId?: string }) 
               </div>
               <div className="col-span-2 text-right flex justify-end gap-1">
                 <button className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100">View</button>
-                {quote.status === 'Draft' && projectId && (
+                {quote.status === 'Draft' && (
                   <Link
-                    href={`/quote/${projectId}`}
+                    href={`/quote/job/${jobId}`}
                     className="text-xs px-2 py-1 rounded text-gray-600 hover:bg-gray-100"
                   >
                     Edit
@@ -422,16 +418,14 @@ function PurchaseOrdersTab({ jobId, projectId }: { jobId: string; projectId?: st
           </svg>
         </div>
         <h3 className="text-lg font-semibold text-gray-700 mb-2">No Purchase Orders Yet</h3>
-        <p className="text-sm text-gray-500 mb-6">Generate POs from the Master Schedule.</p>
-        {projectId && (
-          <Link
-            href={`/quote/${projectId}?tab=schedule`}
-            className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
-            style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
-          >
-            Go to Master Schedule
-          </Link>
-        )}
+        <p className="text-sm text-gray-500 mb-6">Generate POs from the Quote Generator.</p>
+        <Link
+          href={`/quote/job/${jobId}`}
+          className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
+          style={{ backgroundColor: '#7c3aed', color: '#ffffff' }}
+        >
+          Open Quote Generator
+        </Link>
       </div>
     );
   }
@@ -443,14 +437,12 @@ function PurchaseOrdersTab({ jobId, projectId }: { jobId: string; projectId?: st
         <div className="text-sm text-gray-500">
           {purchaseOrders.length} purchase order{purchaseOrders.length !== 1 ? 's' : ''}
         </div>
-        {projectId && (
-          <Link
-            href={`/quote/${projectId}?tab=schedule`}
-            className="text-xs text-purple-600 bg-purple-50 px-3 py-1.5 rounded-lg hover:bg-purple-100 transition-colors"
-          >
-            Generate POs from Schedule
-          </Link>
-        )}
+        <Link
+          href={`/quote/job/${jobId}`}
+          className="text-xs text-purple-600 bg-purple-50 px-3 py-1.5 rounded-lg hover:bg-purple-100 transition-colors"
+        >
+          Generate POs from Quote
+        </Link>
       </div>
 
       {/* POs Table */}
