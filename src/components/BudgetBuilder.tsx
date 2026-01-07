@@ -27,6 +27,26 @@ import {
   calculateFloorTotalQuantity,
 } from '@/types/budget';
 import { Portal } from './Portal';
+import {
+  DndContext,
+  DragEndEvent,
+  DragOverEvent,
+  DragOverlay,
+  DragStartEvent,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  arrayMove,
+} from '@dnd-kit/sortable';
+import { SortableSection, SectionDragHandle } from './dnd/SortableSection';
+import { SortableBudgetItem, BudgetItemDragHandle } from './dnd/SortableBudgetItem';
 
 interface BudgetBuilderProps {
   budgetId: string;
@@ -281,19 +301,23 @@ function HybridTierDropdown({
   );
 }
 
-// Budget Item Row Component (Standard View)
-function BudgetItemRow({
+// Budget Item Row Component (Standard View) - inner content without wrapper
+function BudgetItemRowContent({
   item,
   currency,
   onUpdate,
   onDelete,
   onDuplicate,
+  dragListeners,
+  isDragging,
 }: {
   item: BudgetItem;
   currency: Currency;
   onUpdate: (updates: Partial<BudgetItem>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  dragListeners?: Record<string, unknown>;
+  isDragging?: boolean;
 }) {
   const total = calculateItemTotal(item);
 
@@ -308,30 +332,13 @@ function BudgetItemRow({
   };
 
   return (
-    <tr className="group hover:bg-gray-50 border-b border-gray-100">
-      <td className="px-2 py-2 w-8">
-        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button
-            onClick={onDuplicate}
-            className="p-0.5 text-gray-400 hover:text-gray-600"
-            title="Duplicate"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" />
-              <path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h8a2 2 0 00-2-2H5z" />
-            </svg>
-          </button>
-          <button
-            onClick={onDelete}
-            className="p-0.5 text-gray-400 hover:text-red-600"
-            title="Delete"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-            </svg>
-          </button>
-        </div>
-      </td>
+    <>
+      <BudgetItemDragHandle
+        dragListeners={dragListeners}
+        isDragging={isDragging}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />
       <td className="px-2 py-2" style={{ minWidth: '200px' }}>
         <TypologyCombobox
           value={item.typology}
@@ -390,18 +397,20 @@ function BudgetItemRow({
       <td className="px-2 py-2 w-28 text-right font-medium">
         {formatCurrency(total, currency)}
       </td>
-    </tr>
+    </>
   );
 }
 
-// Budget Item Row Component (Multi-Floor View)
-function MultiFloorItemRow({
+// Budget Item Row Component (Multi-Floor View) - inner content without wrapper
+function MultiFloorItemRowContent({
   item,
   floors,
   currency,
   onUpdate,
   onDelete,
   onDuplicate,
+  dragListeners,
+  isDragging,
 }: {
   item: BudgetItem;
   floors: FloorColumn[];
@@ -409,6 +418,8 @@ function MultiFloorItemRow({
   onUpdate: (updates: Partial<BudgetItem>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  dragListeners?: Record<string, unknown>;
+  isDragging?: boolean;
 }) {
   const totalQty = calculateFloorTotalQuantity(item);
   const total = totalQty * item[item.hybridTier];
@@ -430,22 +441,13 @@ function MultiFloorItemRow({
   };
 
   return (
-    <tr className="group hover:bg-gray-50 border-b border-gray-100">
-      <td className="px-2 py-2 w-8">
-        <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button onClick={onDuplicate} className="p-0.5 text-gray-400 hover:text-gray-600" title="Duplicate">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z" />
-              <path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h8a2 2 0 00-2-2H5z" />
-            </svg>
-          </button>
-          <button onClick={onDelete} className="p-0.5 text-gray-400 hover:text-red-600" title="Delete">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-            </svg>
-          </button>
-        </div>
-      </td>
+    <>
+      <BudgetItemDragHandle
+        dragListeners={dragListeners}
+        isDragging={isDragging}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+      />
       <td className="px-2 py-2" style={{ minWidth: '180px' }}>
         <TypologyCombobox
           value={item.typology}
@@ -505,7 +507,7 @@ function MultiFloorItemRow({
         />
       </td>
       <td className="px-2 py-2 w-24 text-right font-medium">{formatCurrency(total, currency)}</td>
-    </tr>
+    </>
   );
 }
 
@@ -520,6 +522,9 @@ function BudgetSectionComponent({
   onDuplicateItem,
   onAddItem,
   onDeleteSection,
+  onReorderItems,
+  dragListeners,
+  isDragging,
 }: {
   section: BudgetSection;
   sectionIndex: number;
@@ -530,19 +535,45 @@ function BudgetSectionComponent({
   onDuplicateItem: (itemIndex: number) => void;
   onAddItem: () => void;
   onDeleteSection: () => void;
+  onReorderItems: (oldIndex: number, newIndex: number) => void;
+  dragListeners?: Record<string, unknown>;
+  isDragging?: boolean;
 }) {
   const sectionTotals = calculateSectionTotals(section);
   const isMultiFloor = budget.type === 'multi-floor';
 
+  // DnD sensors for item reordering within this section
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 8 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const handleItemDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (over && active.id !== over.id) {
+      const oldIndex = section.items.findIndex((item) => item.id === active.id);
+      const newIndex = section.items.findIndex((item) => item.id === over.id);
+      if (oldIndex !== -1 && newIndex !== -1) {
+        onReorderItems(oldIndex, newIndex);
+      }
+    }
+  };
+
   return (
-    <div className="bg-white rounded-lg shadow-sm border border-gray-200 mb-4 overflow-hidden">
+    <div className={`bg-white rounded-lg shadow-sm border border-gray-200 mb-4 overflow-hidden ${isDragging ? 'ring-2 ring-green-500' : ''}`}>
       {/* Section Header */}
       <div
         className="flex items-center justify-between px-4 py-3 cursor-pointer"
         style={{ backgroundColor: '#285742' }}
         onClick={() => onUpdateSection({ isCollapsed: !section.isCollapsed })}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          {/* Drag handle for section */}
+          <SectionDragHandle listeners={dragListeners} isDragging={isDragging} />
           <svg
             xmlns="http://www.w3.org/2000/svg"
             className={`h-5 w-5 text-white transition-transform ${section.isCollapsed ? '' : 'rotate-90'}`}
@@ -600,30 +631,41 @@ function BudgetSectionComponent({
                 <th className="px-2 py-2 text-right w-28">Total</th>
               </tr>
             </thead>
-            <tbody>
-              {section.items.map((item, itemIndex) =>
-                isMultiFloor ? (
-                  <MultiFloorItemRow
-                    key={item.id}
-                    item={item}
-                    floors={budget.floors || []}
-                    currency={budget.currency}
-                    onUpdate={(updates) => onUpdateItem(itemIndex, updates)}
-                    onDelete={() => onDeleteItem(itemIndex)}
-                    onDuplicate={() => onDuplicateItem(itemIndex)}
-                  />
-                ) : (
-                  <BudgetItemRow
-                    key={item.id}
-                    item={item}
-                    currency={budget.currency}
-                    onUpdate={(updates) => onUpdateItem(itemIndex, updates)}
-                    onDelete={() => onDeleteItem(itemIndex)}
-                    onDuplicate={() => onDuplicateItem(itemIndex)}
-                  />
-                )
-              )}
-            </tbody>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleItemDragEnd}
+            >
+              <SortableContext
+                items={section.items.map(item => item.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <tbody>
+                  {section.items.map((item, itemIndex) => (
+                    <SortableBudgetItem key={item.id} id={item.id}>
+                      {isMultiFloor ? (
+                        <MultiFloorItemRowContent
+                          item={item}
+                          floors={budget.floors || []}
+                          currency={budget.currency}
+                          onUpdate={(updates) => onUpdateItem(itemIndex, updates)}
+                          onDelete={() => onDeleteItem(itemIndex)}
+                          onDuplicate={() => onDuplicateItem(itemIndex)}
+                        />
+                      ) : (
+                        <BudgetItemRowContent
+                          item={item}
+                          currency={budget.currency}
+                          onUpdate={(updates) => onUpdateItem(itemIndex, updates)}
+                          onDelete={() => onDeleteItem(itemIndex)}
+                          onDuplicate={() => onDuplicateItem(itemIndex)}
+                        />
+                      )}
+                    </SortableBudgetItem>
+                  ))}
+                </tbody>
+              </SortableContext>
+            </DndContext>
             <tfoot>
               <tr className="bg-gray-50 font-medium">
                 <td colSpan={isMultiFloor ? 3 + (budget.floors?.length || 0) + 1 : 4} className="px-2 py-2">
@@ -826,6 +868,16 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
     saveBudget(updatedBudget);
   }, [saveBudget]);
 
+  // DnD sensors for section reordering - must be before any early returns
+  const sectionSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 8 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
   // Show loading for new budget creation
   if (isCreatingNew || isCreating || createLoading) {
     return (
@@ -985,6 +1037,42 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       triggerAutoSave(updated);
       return updated;
     });
+  };
+
+  // Reorder sections (drag and drop)
+  const reorderSections = (oldIndex: number, newIndex: number) => {
+    setBudget((prev) => {
+      if (!prev) return null;
+      const newSections = arrayMove(prev.sections, oldIndex, newIndex);
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
+    });
+  };
+
+  // Reorder items within a section (drag and drop)
+  const reorderItems = (sectionIndex: number, oldIndex: number, newIndex: number) => {
+    setBudget((prev) => {
+      if (!prev) return null;
+      const newSections = [...prev.sections];
+      const newItems = arrayMove(newSections[sectionIndex].items, oldIndex, newIndex);
+      newSections[sectionIndex] = { ...newSections[sectionIndex], items: newItems };
+      const updated = { ...prev, sections: newSections };
+      triggerAutoSave(updated);
+      return updated;
+    });
+  };
+
+  // Handle section drag end
+  const handleSectionDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (over && active.id !== over.id) {
+      const oldIndex = budget.sections.findIndex((s) => s.id === active.id);
+      const newIndex = budget.sections.findIndex((s) => s.id === over.id);
+      if (oldIndex !== -1 && newIndex !== -1) {
+        reorderSections(oldIndex, newIndex);
+      }
+    }
   };
 
   const addFloor = () => {
@@ -1183,20 +1271,33 @@ export function BudgetBuilder({ budgetId }: BudgetBuilderProps) {
       )}
 
       {/* Sections */}
-      {budget.sections.map((section, sectionIndex) => (
-        <BudgetSectionComponent
-          key={section.id}
-          section={section}
-          sectionIndex={sectionIndex}
-          budget={budget}
-          onUpdateSection={(updates) => updateSection(sectionIndex, updates)}
-          onUpdateItem={(itemIndex, updates) => updateItem(sectionIndex, itemIndex, updates)}
-          onDeleteItem={(itemIndex) => deleteItem(sectionIndex, itemIndex)}
-          onDuplicateItem={(itemIndex) => duplicateItem(sectionIndex, itemIndex)}
-          onAddItem={() => addItem(sectionIndex)}
-          onDeleteSection={() => deleteSection(sectionIndex)}
-        />
-      ))}
+      <DndContext
+        sensors={sectionSensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handleSectionDragEnd}
+      >
+        <SortableContext
+          items={budget.sections.map((s) => s.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          {budget.sections.map((section, sectionIndex) => (
+            <SortableSection key={section.id} id={section.id}>
+              <BudgetSectionComponent
+                section={section}
+                sectionIndex={sectionIndex}
+                budget={budget}
+                onUpdateSection={(updates) => updateSection(sectionIndex, updates)}
+                onUpdateItem={(itemIndex, updates) => updateItem(sectionIndex, itemIndex, updates)}
+                onDeleteItem={(itemIndex) => deleteItem(sectionIndex, itemIndex)}
+                onDuplicateItem={(itemIndex) => duplicateItem(sectionIndex, itemIndex)}
+                onAddItem={() => addItem(sectionIndex)}
+                onDeleteSection={() => deleteSection(sectionIndex)}
+                onReorderItems={(oldIndex, newIndex) => reorderItems(sectionIndex, oldIndex, newIndex)}
+              />
+            </SortableSection>
+          ))}
+        </SortableContext>
+      </DndContext>
 
       {/* Add Section Button */}
       <button

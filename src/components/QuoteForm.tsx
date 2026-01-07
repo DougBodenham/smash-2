@@ -24,6 +24,9 @@ import { POPreviewModal } from './POPreviewModal';
 import { SortableList, SortableRow, DragHandle, DragHandleCell } from './dnd';
 import { arrayMove } from '@dnd-kit/sortable';
 import { Portal } from './Portal';
+import { ScreenshotCaptureModal, CapturedProduct } from './ScreenshotCaptureModal';
+import { SupplierQuoteImportModal, ImportedLineItem } from './SupplierQuoteImportModal';
+import { QuoteInfo } from '@/config/productCapturePrompts';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -994,6 +997,8 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
   const [isInitialized, setIsInitialized] = useState(false);
   const [selectedForPO, setSelectedForPO] = useState<Set<string>>(new Set());
   const [showPOPreviewModal, setShowPOPreviewModal] = useState(false);
+  const [showScreenshotCaptureModal, setShowScreenshotCaptureModal] = useState(false);
+  const [showSupplierQuoteModal, setShowSupplierQuoteModal] = useState(false);
   const [quoteId, setQuoteId] = useState<string | null>(null);
 
   // Track if we have unsaved changes
@@ -1484,6 +1489,70 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     setQuoteData((prev) => {
       const newItem = emptyLineItem();
       const newRows = [...prev.rows, newItem];
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
+  };
+
+  // Add products from AI screenshot capture
+  const handleAddCapturedProducts = (products: CapturedProduct[]) => {
+    const newItems: LineItemRow[] = products.map((product) => ({
+      id: generateId(),
+      type: 'lineItem' as const,
+      jobNumber: '',
+      jobNumberInherited: true,
+      productCode: product.product_code || '',
+      productName: product.description || '',
+      vendor: product.matchedVendor ? getVendorDisplayName(product.matchedVendor) : (product.vendor_name || ''),
+      category: product.category || 'Seating',
+      quantity: product.quantity || 1,
+      unitPrice: 0,
+      listPrice: product.list_price || 0,
+      discount: product.discount_percent || 0,
+      margin: 40, // Default margin
+      gpa: 0,
+      opsAdminPercent: 4,
+      purchasingCurrency: (product.currency as PurchasingCurrency) || 'GBP',
+      exchangeRate: 1,
+      supplierDeliveryCost: 0,
+    }));
+
+    setQuoteData((prev) => {
+      const newRows = [...prev.rows, ...newItems];
+      return { ...prev, rows: propagateJobNumbers(newRows) };
+    });
+    if (jobId) {
+      setHasUnsavedChanges(true);
+    }
+  };
+
+  // Add items from supplier quote import
+  const handleImportSupplierQuote = (items: ImportedLineItem[], quoteInfo: QuoteInfo) => {
+    const newItems: LineItemRow[] = items.map((item) => ({
+      id: generateId(),
+      type: 'lineItem' as const,
+      jobNumber: '',
+      jobNumberInherited: true,
+      productCode: item.product_code || '',
+      productName: item.description || '',
+      vendor: item.matchedVendor ? getVendorDisplayName(item.matchedVendor) : (quoteInfo.vendor_name || ''),
+      category: item.category || 'Seating',
+      quantity: item.quantity || 1,
+      unitPrice: 0,
+      listPrice: item.list_price || 0,
+      discount: item.discount_percent || 0,
+      margin: 40, // Default margin
+      gpa: 0,
+      opsAdminPercent: 4,
+      purchasingCurrency: (quoteInfo.currency as PurchasingCurrency) || 'GBP',
+      exchangeRate: 1,
+      supplierDeliveryCost: 0,
+    }));
+
+    setQuoteData((prev) => {
+      const newRows = [...prev.rows, ...newItems];
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
     if (jobId) {
@@ -2133,6 +2202,45 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
               }}
             >
               + Item
+            </button>
+            {/* AI Capture buttons */}
+            <div className="w-px h-6 bg-gray-300 mx-1"></div>
+            <button
+              type="button"
+              onClick={() => setShowScreenshotCaptureModal(true)}
+              className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5"
+              style={{ color: '#7c3aed', backgroundColor: 'rgba(124, 58, 237, 0.1)' }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(124, 58, 237, 0.2)';
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(124, 58, 237, 0.1)';
+              }}
+              title="Capture product from screenshot using AI"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              Capture
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSupplierQuoteModal(true)}
+              className="px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5"
+              style={{ color: '#059669', backgroundColor: 'rgba(5, 150, 105, 0.1)' }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(5, 150, 105, 0.2)';
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(5, 150, 105, 0.1)';
+              }}
+              title="Import items from supplier quote PDF/image"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              Import Quote
             </button>
           </div>
         </div>
@@ -2802,6 +2910,20 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
           }}
         />
       )}
+
+      {/* Screenshot Capture Modal */}
+      <ScreenshotCaptureModal
+        isOpen={showScreenshotCaptureModal}
+        onClose={() => setShowScreenshotCaptureModal(false)}
+        onAddProducts={handleAddCapturedProducts}
+      />
+
+      {/* Supplier Quote Import Modal */}
+      <SupplierQuoteImportModal
+        isOpen={showSupplierQuoteModal}
+        onClose={() => setShowSupplierQuoteModal(false)}
+        onImportItems={handleImportSupplierQuote}
+      />
     </div>
   );
 }
