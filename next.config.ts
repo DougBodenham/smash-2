@@ -6,6 +6,19 @@ const nextConfig: NextConfig = {
     dangerouslyAllowSVG: true,
     remotePatterns: [],
   },
+  // Turbopack config for pdfjs-dist compatibility
+  turbopack: {
+    resolveAlias: {
+      canvas: { browser: '' },
+      encoding: { browser: '' },
+    },
+  },
+  webpack: (config) => {
+    // Required for pdfjs-dist to work in Next.js (webpack fallback)
+    config.resolve.alias.canvas = false;
+    config.resolve.alias.encoding = false;
+    return config;
+  },
 };
 
 export default nextConfig;
