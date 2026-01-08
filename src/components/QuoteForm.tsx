@@ -27,6 +27,7 @@ import { Portal } from './Portal';
 import { ScreenshotCaptureModal, CapturedProduct } from './ScreenshotCaptureModal';
 import { SupplierQuoteImportModal, ImportedLineItem } from './SupplierQuoteImportModal';
 import { QuoteInfo } from '@/config/productCapturePrompts';
+import { downloadNetSuiteExcel, type ExportContext } from '@/lib/netsuiteExport';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -1972,6 +1973,40 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     }
   };
 
+  // Export to NetSuite Excel format
+  const exportToNetSuite = () => {
+    // Build supplier lookup map from suppliers data
+    const supplierLookup = new Map<string, { name: string; netsuiteId: string | null }>();
+    if (suppliers) {
+      suppliers.forEach((s) => {
+        supplierLookup.set(s.name, { name: s.name, netsuiteId: s.netsuiteId });
+      });
+    }
+
+    // Get the current heading's job number as default
+    const firstHeading = quoteData.rows.find((r): r is HeadingRow => r.type === 'heading');
+    const defaultJobNumber = firstHeading?.jobNumber || jobData?.jobNumber || '';
+
+    // Build export context
+    const context: ExportContext = {
+      clientName: clientName || quoteData.clientName || '',
+      projectName: projectName || quoteData.projectName || '',
+      fcName: quoteData.tfpContact.name || '',
+      jobNumber: defaultJobNumber,
+      jobName: jobData?.jobName || firstHeading?.title || '',
+      clientDeliveryDate: jobData?.deliveryDate || null,
+      subsidiaryName: quoteData.subsidiary,
+      supplierLookup,
+    };
+
+    try {
+      downloadNetSuiteExcel(quoteData, context);
+    } catch (error) {
+      console.error('Error exporting to NetSuite:', error);
+      alert('Error exporting to NetSuite format. Please try again.');
+    }
+  };
+
   const productSubtotal = calculateSubtotal();
   const totalExVat = productSubtotal + quoteData.adminFixedCost;
   const vat = totalExVat * 0.2;
@@ -3358,8 +3393,29 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
         </div>
       </div>
 
-      {/* Generate Button */}
-      <div className="flex justify-end">
+      {/* Action Buttons */}
+      <div className="flex justify-end gap-3">
+        {/* Export to NetSuite Button */}
+        <button
+          type="button"
+          onClick={exportToNetSuite}
+          className="px-4 py-3 font-medium rounded-lg transition-colors flex items-center gap-2"
+          style={{ backgroundColor: '#1e40af', color: '#ffffff' }}
+          onMouseOver={(e) => {
+            e.currentTarget.style.backgroundColor = '#1e3a8a';
+          }}
+          onMouseOut={(e) => {
+            e.currentTarget.style.backgroundColor = '#1e40af';
+          }}
+          title="Export quote to NetSuite Excel format"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+          Export to NetSuite
+        </button>
+
+        {/* Generate PDF Button */}
         <button
           type="button"
           onClick={generatePDF}
