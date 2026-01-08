@@ -48,6 +48,16 @@ export interface LineItemRow {
   icSubsidiary?: TFPSubsidiary;
   icJobNumber?: string;
   icMarkupPercent?: number;    // Default 10%
+  // Intrastat/Customs fields
+  // TODO: When censhare integration is built, these fields can be
+  // auto-populated from PIM product data on product selection
+  originCountry?: string;
+  commodityCode?: string;
+  intrastatNetWeight?: number;
+  intrastatGrossWeight?: number;
+  poPackageCount?: number;
+  fscMix?: string;
+  fscProductType?: string;
 }
 
 export type QuoteRow = HeadingRow | SubheadingRow | LineItemRow;
@@ -84,5 +94,9 @@ export interface QuoteData {
   invoiceAddress: Address;
   deliveryAddress: Address;
   tfpContact: TFPContact;
+  quoteContact: string;
+  adminFixedCost: number;
+  nlWarehouse: string;
+  ukWarehouse: string;
   rows: QuoteRow[];
 }

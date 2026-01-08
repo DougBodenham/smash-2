@@ -166,11 +166,26 @@ export interface Quote {
   invoice_address: string | null;
   delivery_address: string | null;
   tfp_contact: string | null;
+  quote_contact: string | null;
+  admin_fixed_cost: number;
+  nl_warehouse: string | null;
+  uk_warehouse: string | null;
   notes: string | null;
   terms: string | null;
   issued_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ClientContact {
+  id: string;
+  client_id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: string | null;
+  is_primary: boolean;
+  created_at: string;
 }
 
 export interface LineItem {
@@ -228,6 +243,17 @@ export interface LineItem {
   revised_sales_profit: number;
   revised_sales_margin_with_gpa_percent: number;
   revised_sales_profit_with_gpa: number;
+
+  // Intrastat/Customs fields
+  // TODO: When censhare integration is built, these fields can be
+  // auto-populated from PIM product data on product selection
+  origin_country: string | null;
+  commodity_code: string | null;
+  intrastat_net_weight: number | null;
+  intrastat_gross_weight: number | null;
+  po_package_count: number | null;
+  fsc_mix: string | null;
+  fsc_product_type: string | null;
 
   // Tracking
   ops_complete: boolean;

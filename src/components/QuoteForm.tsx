@@ -101,6 +101,50 @@ const OPS_ADMIN_OPTIONS: { value: OpsAdminPercent; label: string; description: s
   { value: 0, label: '0%', description: 'Non-product' },
 ];
 
+// Origin countries for Intrastat (common furniture-exporting countries first)
+const ORIGIN_COUNTRIES: { code: string; name: string }[] = [
+  // Common origins (show first)
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'DE', name: 'Germany' },
+  { code: 'IT', name: 'Italy' },
+  { code: 'DK', name: 'Denmark' },
+  { code: 'US', name: 'United States' },
+  { code: 'CN', name: 'China' },
+  { code: 'PL', name: 'Poland' },
+  { code: 'NL', name: 'Netherlands' },
+  { code: 'SE', name: 'Sweden' },
+  { code: 'NO', name: 'Norway' },
+  { code: 'FR', name: 'France' },
+  { code: 'ES', name: 'Spain' },
+  { code: 'BE', name: 'Belgium' },
+  { code: 'AT', name: 'Austria' },
+  { code: 'CH', name: 'Switzerland' },
+  { code: 'PT', name: 'Portugal' },
+  { code: 'CZ', name: 'Czech Republic' },
+  { code: 'IE', name: 'Ireland' },
+  { code: 'FI', name: 'Finland' },
+  { code: 'JP', name: 'Japan' },
+  { code: 'IN', name: 'India' },
+  { code: 'VN', name: 'Vietnam' },
+  { code: 'TW', name: 'Taiwan' },
+  { code: 'MY', name: 'Malaysia' },
+  { code: 'TH', name: 'Thailand' },
+  { code: 'ID', name: 'Indonesia' },
+  { code: 'TR', name: 'Turkey' },
+  { code: 'MX', name: 'Mexico' },
+  { code: 'BR', name: 'Brazil' },
+  { code: 'RO', name: 'Romania' },
+  { code: 'HU', name: 'Hungary' },
+  { code: 'SK', name: 'Slovakia' },
+  { code: 'SI', name: 'Slovenia' },
+  { code: 'HR', name: 'Croatia' },
+  { code: 'LT', name: 'Lithuania' },
+  { code: 'LV', name: 'Latvia' },
+  { code: 'EE', name: 'Estonia' },
+  { code: 'BG', name: 'Bulgaria' },
+  { code: 'GR', name: 'Greece' },
+];
+
 // Fetch exchange rate from frankfurter.app API (from purchasing to selling currency)
 const fetchExchangeRate = async (from: PurchasingCurrency, to: SellingCurrency): Promise<number> => {
   if (from === to) return 1;
@@ -1062,9 +1106,14 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     invoiceAddress: emptyAddress(),
     deliveryAddress: emptyAddress(),
     tfpContact: emptyTFPContact(),
+    quoteContact: '',
+    adminFixedCost: 0,
+    nlWarehouse: '',
+    ukWarehouse: '',
     rows: [emptyLineItem()],
   });
   const [isGenerating, setIsGenerating] = useState(false);
+  const [showWarehouseFields, setShowWarehouseFields] = useState(false);
   const [copyToDelivery, setCopyToDelivery] = useState(false);
   const [loadingExchangeRates, setLoadingExchangeRates] = useState<Set<string>>(new Set());
   const [collapsedHeadings, setCollapsedHeadings] = useState<Set<string>>(new Set());
@@ -1080,7 +1129,14 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
   const [showIntercompanyColumns, setShowIntercompanyColumns] = useState(() => {
     // Load preference from localStorage
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('tfp_show_ic_columns') === 'true';
+      return localStorage.getItem('smash_show_intercompany') === 'true';
+    }
+    return false;
+  });
+  const [showIntrastatColumns, setShowIntrastatColumns] = useState(() => {
+    // Load preference from localStorage
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('smash_show_intrastat') === 'true';
     }
     return false;
   });
@@ -1402,7 +1458,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     }
   }, [copyToDelivery, quoteData.invoiceAddress]);
 
-  const updateField = (field: keyof QuoteData, value: string) => {
+  const updateField = (field: keyof QuoteData, value: string | number) => {
     setQuoteData((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -1916,9 +1972,10 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     }
   };
 
-  const subtotal = calculateSubtotal();
-  const vat = subtotal * 0.2;
-  const total = subtotal + vat;
+  const productSubtotal = calculateSubtotal();
+  const totalExVat = productSubtotal + quoteData.adminFixedCost;
+  const vat = totalExVat * 0.2;
+  const total = totalExVat + vat;
   const summaryFinancials = calculateSummaryFinancials();
   const sellCurrencySymbol = getSellingCurrencySymbol(quoteData.sellingCurrency);
 
@@ -2083,6 +2140,96 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 e.target.style.boxShadow = 'none';
               }}
             />
+          </div>
+        </div>
+
+        {/* Second row: Quote Contact and Admin Fixed Cost */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+              Quote Contact
+            </label>
+            <input
+              type="text"
+              value={quoteData.quoteContact}
+              onChange={(e) => updateField('quoteContact', e.target.value)}
+              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
+              placeholder="Client contact name"
+              onFocus={(e) => {
+                e.target.style.borderColor = '#285742';
+                e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+              }}
+              onBlur={(e) => {
+                e.target.style.borderColor = '#d1d5db';
+                e.target.style.boxShadow = 'none';
+              }}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+              Admin Fixed Cost
+            </label>
+            <div className="flex items-center">
+              <span className="text-sm text-gray-500 mr-1">{sellCurrencySymbol}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={quoteData.adminFixedCost || ''}
+                onChange={(e) => updateField('adminFixedCost', parseFloat(e.target.value) || 0)}
+                className="flex-1 px-2 py-1.5 text-sm border border-gray-300 rounded-md text-right transition-colors"
+                placeholder="0.00"
+                onFocus={(e) => {
+                  e.target.style.borderColor = '#285742';
+                  e.target.style.boxShadow = '0 0 0 2px rgba(40, 87, 66, 0.1)';
+                }}
+                onBlur={(e) => {
+                  e.target.style.borderColor = '#d1d5db';
+                  e.target.style.boxShadow = 'none';
+                }}
+              />
+            </div>
+          </div>
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              onClick={() => setShowWarehouseFields(!showWarehouseFields)}
+              className={`text-xs font-medium px-2 py-1 rounded transition-colors ${
+                showWarehouseFields
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {showWarehouseFields ? '▼ Hide Warehouse Fields' : '▶ Show Warehouse Fields'}
+            </button>
+            {showWarehouseFields && (
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                <div>
+                  <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+                    NL Warehouse
+                  </label>
+                  <input
+                    type="text"
+                    value={quoteData.nlWarehouse}
+                    onChange={(e) => updateField('nlWarehouse', e.target.value)}
+                    className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
+                    placeholder="NL warehouse"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1" style={{ color: '#263c56' }}>
+                    UK Warehouse
+                  </label>
+                  <input
+                    type="text"
+                    value={quoteData.ukWarehouse}
+                    onChange={(e) => updateField('ukWarehouse', e.target.value)}
+                    className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md transition-colors"
+                    placeholder="UK warehouse"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -2334,7 +2481,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 const newValue = !showIntercompanyColumns;
                 setShowIntercompanyColumns(newValue);
                 if (typeof window !== 'undefined') {
-                  localStorage.setItem('tfp_show_ic_columns', String(newValue));
+                  localStorage.setItem('smash_show_intercompany', String(newValue));
                 }
               }}
               className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5 ${
@@ -2349,6 +2496,28 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
               </svg>
               IC {showIntercompanyColumns ? 'On' : 'Off'}
             </button>
+            {/* Intrastat/Customs toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const newValue = !showIntrastatColumns;
+                setShowIntrastatColumns(newValue);
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('smash_show_intrastat', String(newValue));
+                }
+              }}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5 ${
+                showIntrastatColumns
+                  ? 'bg-amber-100 text-amber-700 border border-amber-300'
+                  : 'bg-gray-100 text-gray-600 border border-gray-300'
+              }`}
+              title={showIntrastatColumns ? 'Hide Intrastat/Customs columns' : 'Show Intrastat/Customs columns'}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
+              </svg>
+              Intrastat {showIntrastatColumns ? 'On' : 'Off'}
+            </button>
           </div>
         </div>
 
@@ -2357,7 +2526,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
             items={quoteData.rows}
             onReorder={handleDragReorder}
           >
-          <table className="w-full text-sm" style={{ minWidth: showIntercompanyColumns ? '3800px' : '2600px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
+          <table className="w-full text-sm" style={{ minWidth: `${2600 + (showIntercompanyColumns ? 1200 : 0) + (showIntrastatColumns ? 700 : 0)}px`, borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
@@ -2368,6 +2537,11 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 {showIntercompanyColumns && (
                   <th colSpan={13} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#dbeafe', color: '#1e40af' }}>
                     Intercompany
+                  </th>
+                )}
+                {showIntrastatColumns && (
+                  <th colSpan={7} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#b45309' }}>
+                    Intrastat / Customs
                   </th>
                 )}
                 <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
@@ -2502,6 +2676,32 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                     </th>
                   </>
                 )}
+                {/* Intrastat/Customs columns */}
+                {showIntrastatColumns && (
+                  <>
+                    <th className="text-left py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
+                      Origin
+                    </th>
+                    <th className="text-left py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
+                      Commodity
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '80px', minWidth: '80px' }}>
+                      Net kg
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '80px', minWidth: '80px' }}>
+                      Gross kg
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
+                      Pkgs
+                    </th>
+                    <th className="text-left py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
+                      FSC Mix
+                    </th>
+                    <th className="text-left py-2 px-2 font-medium" style={{ color: '#b45309', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
+                      FSC Type
+                    </th>
+                  </>
+                )}
                 {/* Client-facing columns */}
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '90px', minWidth: '90px' }}>
                   Unit Price
@@ -2578,7 +2778,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={showIntercompanyColumns ? 39 : 26} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={26 + (showIntercompanyColumns ? 13 : 0) + (showIntrastatColumns ? 7 : 0)} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -2637,7 +2837,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                           </button>
                         </div>
                       </DragHandleCell>
-                      <td colSpan={showIntercompanyColumns ? 40 : 27} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                      <td colSpan={27 + (showIntercompanyColumns ? 13 : 0) + (showIntrastatColumns ? 7 : 0)} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -3013,6 +3213,90 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                         </td>
                       </>
                     )}
+                    {/* Intrastat/Customs columns */}
+                    {showIntrastatColumns && (
+                      <>
+                        {/* Origin Country */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <select
+                            value={item.originCountry || ''}
+                            onChange={(e) => updateRow(item.id, 'originCountry', e.target.value)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded bg-white"
+                          >
+                            <option value="">-</option>
+                            {ORIGIN_COUNTRIES.map(c => (
+                              <option key={c.code} value={c.code}>{c.code} - {c.name}</option>
+                            ))}
+                          </select>
+                        </td>
+                        {/* Commodity Code */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <input
+                            type="text"
+                            value={item.commodityCode || ''}
+                            onChange={(e) => updateRow(item.id, 'commodityCode', e.target.value)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded"
+                            placeholder="-"
+                          />
+                        </td>
+                        {/* Net Weight (kg) */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.intrastatNetWeight ?? ''}
+                            onChange={(e) => updateRow(item.id, 'intrastatNetWeight', parseFloat(e.target.value) || 0)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded text-right"
+                            placeholder="-"
+                          />
+                        </td>
+                        {/* Gross Weight (kg) */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.intrastatGrossWeight ?? ''}
+                            onChange={(e) => updateRow(item.id, 'intrastatGrossWeight', parseFloat(e.target.value) || 0)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded text-right"
+                            placeholder="-"
+                          />
+                        </td>
+                        {/* Package Count */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={item.poPackageCount ?? ''}
+                            onChange={(e) => updateRow(item.id, 'poPackageCount', parseInt(e.target.value) || 0)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded text-right"
+                            placeholder="-"
+                          />
+                        </td>
+                        {/* FSC Mix */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <input
+                            type="text"
+                            value={item.fscMix || ''}
+                            onChange={(e) => updateRow(item.id, 'fscMix', e.target.value)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded"
+                            placeholder="-"
+                          />
+                        </td>
+                        {/* FSC Product Type */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: '#fffbeb' }}>
+                          <input
+                            type="text"
+                            value={item.fscProductType || ''}
+                            onChange={(e) => updateRow(item.id, 'fscProductType', e.target.value)}
+                            className="w-full px-1 py-1.5 text-xs border border-amber-200 rounded"
+                            placeholder="-"
+                          />
+                        </td>
+                      </>
+                    )}
                     {/* Unit Price (in selling currency) */}
                     <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>{sellingCurrencySymbol}{item.unitPrice.toFixed(2)}</td>
                     {/* Quantity */}
@@ -3042,10 +3326,22 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
 
         {/* Totals */}
         <div className="flex justify-end mt-4 pt-4 border-t border-gray-200">
-          <div className="w-64 space-y-2">
+          <div className="w-72 space-y-2">
             <div className="flex justify-between text-sm">
-              <span style={{ color: '#6b7280' }}>Subtotal:</span>
-              <span className="font-medium" style={{ color: '#100c08' }}>{sellCurrencySymbol}{subtotal.toFixed(2)}</span>
+              <span style={{ color: '#6b7280' }}>Subtotal (products):</span>
+              <span className="font-medium" style={{ color: '#100c08' }}>{sellCurrencySymbol}{productSubtotal.toFixed(2)}</span>
+            </div>
+            {quoteData.adminFixedCost > 0 && (
+              <div className="flex justify-between text-sm">
+                <span style={{ color: '#6b7280' }}>Admin Fixed Cost:</span>
+                <span className="font-medium" style={{ color: '#100c08' }}>{sellCurrencySymbol}{quoteData.adminFixedCost.toFixed(2)}</span>
+              </div>
+            )}
+            <div className="border-t border-gray-300 pt-2">
+              <div className="flex justify-between text-sm">
+                <span style={{ color: '#6b7280' }}>Total Ex VAT:</span>
+                <span className="font-medium" style={{ color: '#100c08' }}>{sellCurrencySymbol}{totalExVat.toFixed(2)}</span>
+              </div>
             </div>
             <div className="flex justify-between text-sm">
               <span style={{ color: '#6b7280' }}>VAT (20%):</span>
@@ -3055,7 +3351,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
               className="flex justify-between pt-2 mt-2 rounded px-2 py-2"
               style={{ backgroundColor: '#e4e4ce' }}
             >
-              <span className="font-semibold" style={{ color: '#263c56' }}>Total:</span>
+              <span className="font-semibold" style={{ color: '#263c56' }}>Total Inc VAT:</span>
               <span className="text-xl font-bold" style={{ color: '#285742' }}>{sellCurrencySymbol}{total.toFixed(2)}</span>
             </div>
           </div>
