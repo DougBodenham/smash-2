@@ -43,6 +43,11 @@ export interface LineItemRow {
   purchasingCurrency: PurchasingCurrency;
   exchangeRate: number;        // Rate to convert to selling currency
   supplierDeliveryCost: number; // In purchasing currency
+  // Intercompany fields
+  isIntercompany?: boolean;
+  icSubsidiary?: TFPSubsidiary;
+  icJobNumber?: string;
+  icMarkupPercent?: number;    // Default 10%
 }
 
 export type QuoteRow = HeadingRow | SubheadingRow | LineItemRow;

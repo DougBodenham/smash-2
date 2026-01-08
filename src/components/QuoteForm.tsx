@@ -149,6 +149,83 @@ const calculateDeliveryCostSelling = (deliveryCost: number, exchangeRate: number
   return deliveryCost * exchangeRate;
 };
 
+// Intercompany calculation interface
+interface IntercompanyCalculations {
+  icNetUnitCost: number;
+  icSalesRate: number;
+  icDeliveryCostNet: number;
+  icDeliveryCostSalesRate: number;
+  icSalesRateTotalWithDelivery: number;
+  icNetCostTotalWithDelivery: number;
+  icMarginPercent: number;
+  icProfit: number;
+  revisedSalesMarginPercent: number;
+  revisedSalesProfit: number;
+  revisedSalesMarginWithGpaPercent: number;
+  revisedSalesProfitWithGpa: number;
+}
+
+// Calculate intercompany fields for a line item
+const calculateIntercompanyFields = (
+  netCost: number,
+  quantity: number,
+  sellPrice: number,
+  supplierDeliveryCost: number,
+  exchangeRate: number,
+  gpaValue: number,
+  icMarkupPercent: number = 10
+): IntercompanyCalculations => {
+  const markupMultiplier = 1 + (icMarkupPercent / 100);
+
+  // Net cost in selling currency (per unit)
+  const icNetUnitCost = netCost;
+
+  // IC Sales Rate = net cost × markup multiplier
+  const icSalesRate = icNetUnitCost * markupMultiplier;
+
+  // Delivery costs
+  const deliveryNet = supplierDeliveryCost * exchangeRate;
+  const icDeliveryCostNet = deliveryNet;
+  const icDeliveryCostSalesRate = deliveryNet * markupMultiplier;
+
+  // Totals with delivery
+  const icSalesRateTotalWithDelivery = (icSalesRate * quantity) + icDeliveryCostSalesRate;
+  const icNetCostTotalWithDelivery = (icNetUnitCost * quantity) + icDeliveryCostNet;
+
+  // IC Margin % = markup / (1 + markup) × 100
+  // e.g., 10% markup = 10/1.1 = 9.09% margin
+  const icMarginPercent = (icMarkupPercent / markupMultiplier);
+
+  // IC Profit
+  const icProfit = icSalesRateTotalWithDelivery - icNetCostTotalWithDelivery;
+
+  // Revised figures for main sales job (their "cost" is now IC sales rate)
+  const revisedCost = icSalesRate;
+  const revisedSalesMarginPercent = sellPrice > 0 ? ((sellPrice - revisedCost) / sellPrice) * 100 : 0;
+  const revisedSalesProfit = (sellPrice - revisedCost) * quantity;
+
+  // With GPA
+  const revisedSalesMarginWithGpaPercent = sellPrice > 0
+    ? ((sellPrice - revisedCost + (gpaValue / Math.max(quantity, 1))) / sellPrice) * 100
+    : 0;
+  const revisedSalesProfitWithGpa = revisedSalesProfit + gpaValue;
+
+  return {
+    icNetUnitCost,
+    icSalesRate,
+    icDeliveryCostNet,
+    icDeliveryCostSalesRate,
+    icSalesRateTotalWithDelivery,
+    icNetCostTotalWithDelivery,
+    icMarginPercent,
+    icProfit,
+    revisedSalesMarginPercent,
+    revisedSalesProfit,
+    revisedSalesMarginWithGpaPercent,
+    revisedSalesProfitWithGpa,
+  };
+};
+
 // Get purchasing currency symbol
 const getPurchasingCurrencySymbol = (currency: PurchasingCurrency): string => {
   return CURRENCY_OPTIONS.find(c => c.value === currency)?.symbol || '£';
@@ -1000,6 +1077,13 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
   const [showScreenshotCaptureModal, setShowScreenshotCaptureModal] = useState(false);
   const [showSupplierQuoteModal, setShowSupplierQuoteModal] = useState(false);
   const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [showIntercompanyColumns, setShowIntercompanyColumns] = useState(() => {
+    // Load preference from localStorage
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('tfp_show_ic_columns') === 'true';
+    }
+    return false;
+  });
 
   // Track if we have unsaved changes
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -2242,6 +2326,29 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
               </svg>
               Import Quote
             </button>
+            {/* Intercompany toggle */}
+            <div className="w-px h-6 bg-gray-300 mx-1"></div>
+            <button
+              type="button"
+              onClick={() => {
+                const newValue = !showIntercompanyColumns;
+                setShowIntercompanyColumns(newValue);
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('tfp_show_ic_columns', String(newValue));
+                }
+              }}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5 ${
+                showIntercompanyColumns
+                  ? 'bg-blue-100 text-blue-700 border border-blue-300'
+                  : 'bg-gray-100 text-gray-600 border border-gray-300'
+              }`}
+              title={showIntercompanyColumns ? 'Hide intercompany columns' : 'Show intercompany columns'}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+              </svg>
+              IC {showIntercompanyColumns ? 'On' : 'Off'}
+            </button>
           </div>
         </div>
 
@@ -2250,7 +2357,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
             items={quoteData.rows}
             onReorder={handleDragReorder}
           >
-          <table className="w-full text-sm" style={{ minWidth: '2600px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
+          <table className="w-full text-sm" style={{ minWidth: showIntercompanyColumns ? '3800px' : '2600px', borderSpacing: '0 4px', borderCollapse: 'separate' }}>
             <thead>
               {/* Column group headers */}
               <tr>
@@ -2258,6 +2365,11 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 <th colSpan={16} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>
                   Internal Pricing (not shown on PDF)
                 </th>
+                {showIntercompanyColumns && (
+                  <th colSpan={13} className="py-1 px-2 text-center text-xs font-medium rounded-t" style={{ backgroundColor: '#dbeafe', color: '#1e40af' }}>
+                    Intercompany
+                  </th>
+                )}
                 <th colSpan={4} className="py-1 px-2 text-center text-xs font-normal" style={{ color: '#6b7280' }}></th>
               </tr>
               <tr style={{ borderBottom: '2px solid #285742' }}>
@@ -2346,6 +2458,50 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
                   Delivery {sellCurrencySymbol}
                 </th>
+                {/* Intercompany columns */}
+                {showIntercompanyColumns && (
+                  <>
+                    <th className="text-center py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '40px', minWidth: '40px' }}>
+                      IC?
+                    </th>
+                    <th className="text-left py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '100px', minWidth: '100px' }}>
+                      IC Sub
+                    </th>
+                    <th className="text-left py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '80px', minWidth: '80px' }}>
+                      IC Job #
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '70px', minWidth: '70px' }}>
+                      IC %
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '90px', minWidth: '90px' }}>
+                      IC Rate
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '100px', minWidth: '100px' }}>
+                      IC Total+Del
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '90px', minWidth: '90px' }}>
+                      IC Net+Del
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '70px', minWidth: '70px' }}>
+                      IC Marg%
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '90px', minWidth: '90px' }}>
+                      IC Profit
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '80px', minWidth: '80px' }}>
+                      Rev Marg%
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '90px', minWidth: '90px' }}>
+                      Rev Profit
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '80px', minWidth: '80px' }}>
+                      Rev+GPA%
+                    </th>
+                    <th className="text-right py-2 px-2 font-medium" style={{ color: '#1e40af', backgroundColor: '#dbeafe', width: '90px', minWidth: '90px' }}>
+                      Rev+GPA
+                    </th>
+                  </>
+                )}
                 {/* Client-facing columns */}
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '90px', minWidth: '90px' }}>
                   Unit Price
@@ -2422,7 +2578,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={26} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={showIntercompanyColumns ? 39 : 26} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -2481,7 +2637,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                           </button>
                         </div>
                       </DragHandleCell>
-                      <td colSpan={27} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
+                      <td colSpan={showIntercompanyColumns ? 40 : 27} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
                         <input
                           type="text"
                           value={row.title}
@@ -2521,6 +2677,19 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 const lineRevenue = item.quantity * item.unitPrice;
                 const trueMarginPercent = lineRevenue > 0 ? (totalProfit / lineRevenue) * 100 : 0;
                 const shouldFocusItem = focusRowId === item.id;
+
+                // Intercompany calculations
+                const icCalcs = item.isIntercompany
+                  ? calculateIntercompanyFields(
+                      netCostSelling,
+                      item.quantity,
+                      item.unitPrice,
+                      item.supplierDeliveryCost,
+                      item.exchangeRate,
+                      gpaAmount,
+                      item.icMarkupPercent || 10
+                    )
+                  : null;
 
                 return (
                   <SortableRow
@@ -2756,6 +2925,94 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                     </td>
                     {/* Supplier Delivery Cost (in selling currency) */}
                     <td className="py-3 px-2 text-right text-sm align-middle" style={{ backgroundColor: '#fefce8', color: '#92400e' }}>{sellingCurrencySymbol}{deliveryCostSelling.toFixed(2)}</td>
+                    {/* Intercompany columns */}
+                    {showIntercompanyColumns && (
+                      <>
+                        {/* IC? checkbox */}
+                        <td className="py-3 px-2 text-center align-middle" style={{ backgroundColor: '#eff6ff' }}>
+                          <input
+                            type="checkbox"
+                            checked={item.isIntercompany || false}
+                            onChange={(e) => updateRow(item.id, 'isIntercompany', e.target.checked)}
+                            className="rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+                          />
+                        </td>
+                        {/* IC Subsidiary */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc' }}>
+                          <select
+                            value={item.icSubsidiary || ''}
+                            onChange={(e) => updateRow(item.id, 'icSubsidiary', e.target.value)}
+                            disabled={!item.isIntercompany}
+                            className="w-full px-1 py-1.5 text-xs border border-blue-200 rounded bg-white disabled:bg-gray-100 disabled:text-gray-400"
+                          >
+                            <option value="">Select...</option>
+                            {SUBSIDIARY_OPTIONS.filter(s => s.value !== quoteData.subsidiary).map(s => (
+                              <option key={s.value} value={s.value}>{s.label}</option>
+                            ))}
+                          </select>
+                        </td>
+                        {/* IC Job # */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc' }}>
+                          <input
+                            type="text"
+                            value={item.icJobNumber || ''}
+                            onChange={(e) => updateRow(item.id, 'icJobNumber', e.target.value)}
+                            disabled={!item.isIntercompany}
+                            className="w-full px-1 py-1.5 text-xs border border-blue-200 rounded disabled:bg-gray-100 disabled:text-gray-400"
+                            placeholder="Job #"
+                          />
+                        </td>
+                        {/* IC Markup % */}
+                        <td className="py-3 px-1 align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            value={item.icMarkupPercent ?? 10}
+                            onChange={(e) => updateRow(item.id, 'icMarkupPercent', parseFloat(e.target.value) || 10)}
+                            disabled={!item.isIntercompany}
+                            className="w-full px-1 py-1.5 text-xs border border-blue-200 rounded text-right disabled:bg-gray-100 disabled:text-gray-400"
+                          />
+                        </td>
+                        {/* IC Sales Rate (calculated) */}
+                        <td className="py-3 px-2 text-right text-xs align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc', color: item.isIntercompany ? '#1e40af' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${sellingCurrencySymbol}${icCalcs.icSalesRate.toFixed(2)}` : '-'}
+                        </td>
+                        {/* IC Total + Delivery */}
+                        <td className="py-3 px-2 text-right text-xs align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc', color: item.isIntercompany ? '#1e40af' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${sellingCurrencySymbol}${icCalcs.icSalesRateTotalWithDelivery.toFixed(2)}` : '-'}
+                        </td>
+                        {/* IC Net + Delivery */}
+                        <td className="py-3 px-2 text-right text-xs align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc', color: item.isIntercompany ? '#1e40af' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${sellingCurrencySymbol}${icCalcs.icNetCostTotalWithDelivery.toFixed(2)}` : '-'}
+                        </td>
+                        {/* IC Margin % */}
+                        <td className="py-3 px-2 text-right text-xs align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc', color: item.isIntercompany ? '#1e40af' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${icCalcs.icMarginPercent.toFixed(1)}%` : '-'}
+                        </td>
+                        {/* IC Profit */}
+                        <td className="py-3 px-2 text-right text-xs font-medium align-middle" style={{ backgroundColor: item.isIntercompany ? '#eff6ff' : '#f8fafc', color: item.isIntercompany && icCalcs && icCalcs.icProfit >= 0 ? '#166534' : item.isIntercompany ? '#dc2626' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${sellingCurrencySymbol}${icCalcs.icProfit.toFixed(2)}` : '-'}
+                        </td>
+                        {/* Revised Margin % */}
+                        <td className="py-3 px-2 text-right text-xs align-middle" style={{ backgroundColor: item.isIntercompany ? '#dbeafe' : '#f8fafc', color: item.isIntercompany ? '#1e40af' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${icCalcs.revisedSalesMarginPercent.toFixed(1)}%` : '-'}
+                        </td>
+                        {/* Revised Profit */}
+                        <td className="py-3 px-2 text-right text-xs font-medium align-middle" style={{ backgroundColor: item.isIntercompany ? '#dbeafe' : '#f8fafc', color: item.isIntercompany && icCalcs && icCalcs.revisedSalesProfit >= 0 ? '#166534' : item.isIntercompany ? '#dc2626' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${sellingCurrencySymbol}${icCalcs.revisedSalesProfit.toFixed(2)}` : '-'}
+                        </td>
+                        {/* Revised + GPA % */}
+                        <td className="py-3 px-2 text-right text-xs align-middle" style={{ backgroundColor: item.isIntercompany ? '#dbeafe' : '#f8fafc', color: item.isIntercompany ? '#1e40af' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${icCalcs.revisedSalesMarginWithGpaPercent.toFixed(1)}%` : '-'}
+                        </td>
+                        {/* Revised + GPA Profit */}
+                        <td className="py-3 px-2 text-right text-xs font-medium align-middle" style={{ backgroundColor: item.isIntercompany ? '#dbeafe' : '#f8fafc', color: item.isIntercompany && icCalcs && icCalcs.revisedSalesProfitWithGpa >= 0 ? '#166534' : item.isIntercompany ? '#dc2626' : '#9ca3af' }}>
+                          {item.isIntercompany && icCalcs ? `${sellingCurrencySymbol}${icCalcs.revisedSalesProfitWithGpa.toFixed(2)}` : '-'}
+                        </td>
+                      </>
+                    )}
                     {/* Unit Price (in selling currency) */}
                     <td className="py-3 px-2 text-right font-semibold text-sm align-middle" style={{ color: '#285742' }}>{sellingCurrencySymbol}{item.unitPrice.toFixed(2)}</td>
                     {/* Quantity */}

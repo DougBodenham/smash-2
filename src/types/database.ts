@@ -210,6 +210,25 @@ export interface LineItem {
   product_image_url: string | null;
   fabric_image_url: string | null;
 
+  // Intercompany fields
+  is_intercompany: boolean;
+  ic_subsidiary_id: string | null;
+  ic_job_number: string | null;
+  ic_markup_percent: number;
+  ic_sales_rate: number;
+  ic_sales_rate_total_with_delivery: number;
+  ic_purchasing_currency: string | null;
+  ic_net_unit_cost: number;
+  ic_net_cost_total_with_delivery: number;
+  ic_margin_percent: number;
+  ic_profit: number;
+  ic_delivery_cost_sales_rate: number;
+  ic_delivery_cost_net: number;
+  revised_sales_margin_percent: number;
+  revised_sales_profit: number;
+  revised_sales_margin_with_gpa_percent: number;
+  revised_sales_profit_with_gpa: number;
+
   // Tracking
   ops_complete: boolean;
   po_reference: string | null;
