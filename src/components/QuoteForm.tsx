@@ -28,6 +28,7 @@ import { ScreenshotCaptureModal, CapturedProduct } from './ScreenshotCaptureModa
 import { SupplierQuoteImportModal, ImportedLineItem } from './SupplierQuoteImportModal';
 import { QuoteInfo } from '@/config/productCapturePrompts';
 import { downloadNetSuiteExcel, type ExportContext } from '@/lib/netsuiteExport';
+import { downloadScheduleExcel, downloadSchedulePDFPuppeteer, type ScheduleExportContext } from '@/lib/scheduleExport';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -2007,6 +2008,108 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     }
   };
 
+  // Export to Schedule (UK format) Excel
+  const exportToSchedule = () => {
+    // Get the current heading's job number as default
+    const firstHeading = quoteData.rows.find((r): r is HeadingRow => r.type === 'heading');
+
+    // Build schedule export context
+    const context: ScheduleExportContext = {
+      projectName: projectName || quoteData.projectName || '',
+      clientName: clientName || quoteData.clientName || '',
+      clientAddress: [
+        quoteData.invoiceAddress.addressLine1,
+        quoteData.invoiceAddress.addressLine2,
+        quoteData.invoiceAddress.city,
+        quoteData.invoiceAddress.postcode,
+        quoteData.invoiceAddress.country,
+      ].filter(Boolean).join(', '),
+      projectAddress: [
+        quoteData.deliveryAddress.addressLine1,
+        quoteData.deliveryAddress.addressLine2,
+        quoteData.deliveryAddress.city,
+        quoteData.deliveryAddress.postcode,
+        quoteData.deliveryAddress.country,
+      ].filter(Boolean).join(', '),
+      tfpContactName: quoteData.tfpContact.name || '',
+      tfpContactTel: quoteData.tfpContact.tel || quoteData.tfpContact.mobile || '',
+      tfpContactEmail: quoteData.tfpContact.email || '',
+      clientContactName: quoteData.invoiceAddress.contactName || '',
+      projectContactName: quoteData.deliveryAddress.contactName || '',
+      currency: quoteData.sellingCurrency,
+      currencySymbol: sellCurrencySymbol,
+      jobs: [{
+        jobNumber: firstHeading?.jobNumber || jobData?.jobNumber || '',
+        quoteReference: quoteData.referenceNumber,
+        jobDescription: jobData?.jobName || firstHeading?.title || '',
+        installCommenceDate: '',
+        installCompletedDate: '',
+        productTotal: productSubtotal,
+        deliveryInstallation: 0,
+        total: totalExVat,
+        invoiceNo: ''
+      }]
+    };
+
+    try {
+      downloadScheduleExcel(quoteData, context);
+    } catch (error) {
+      console.error('Error exporting schedule:', error);
+      alert('Error exporting schedule. Please try again.');
+    }
+  };
+
+  // Export to Schedule PDF (UK format) using Puppeteer
+  const exportToSchedulePDF = async () => {
+    // Get the current heading's job number as default
+    const firstHeading = quoteData.rows.find((r): r is HeadingRow => r.type === 'heading');
+
+    // Build schedule export context (same as Excel export)
+    const context: ScheduleExportContext = {
+      projectName: projectName || quoteData.projectName || '',
+      clientName: clientName || quoteData.clientName || '',
+      clientAddress: [
+        quoteData.invoiceAddress.addressLine1,
+        quoteData.invoiceAddress.addressLine2,
+        quoteData.invoiceAddress.city,
+        quoteData.invoiceAddress.postcode,
+        quoteData.invoiceAddress.country,
+      ].filter(Boolean).join(', '),
+      projectAddress: [
+        quoteData.deliveryAddress.addressLine1,
+        quoteData.deliveryAddress.addressLine2,
+        quoteData.deliveryAddress.city,
+        quoteData.deliveryAddress.postcode,
+        quoteData.deliveryAddress.country,
+      ].filter(Boolean).join(', '),
+      tfpContactName: quoteData.tfpContact.name || '',
+      tfpContactTel: quoteData.tfpContact.tel || quoteData.tfpContact.mobile || '',
+      tfpContactEmail: quoteData.tfpContact.email || '',
+      clientContactName: quoteData.invoiceAddress.contactName || '',
+      projectContactName: quoteData.deliveryAddress.contactName || '',
+      currency: quoteData.sellingCurrency,
+      currencySymbol: sellCurrencySymbol,
+      jobs: [{
+        jobNumber: firstHeading?.jobNumber || jobData?.jobNumber || '',
+        quoteReference: quoteData.referenceNumber,
+        jobDescription: jobData?.jobName || firstHeading?.title || '',
+        installCommenceDate: '',
+        installCompletedDate: '',
+        productTotal: productSubtotal,
+        deliveryInstallation: 0,
+        total: totalExVat,
+        invoiceNo: ''
+      }]
+    };
+
+    try {
+      await downloadSchedulePDFPuppeteer(quoteData, context);
+    } catch (error) {
+      console.error('Error generating schedule PDF:', error);
+      alert('Error generating schedule PDF. Please try again.');
+    }
+  };
+
   const productSubtotal = calculateSubtotal();
   const totalExVat = productSubtotal + quoteData.adminFixedCost;
   const vat = totalExVat * 0.2;
@@ -3395,25 +3498,72 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
 
       {/* Action Buttons */}
       <div className="flex justify-end gap-3">
-        {/* Export to NetSuite Button */}
-        <button
-          type="button"
-          onClick={exportToNetSuite}
-          className="px-4 py-3 font-medium rounded-lg transition-colors flex items-center gap-2"
-          style={{ backgroundColor: '#1e40af', color: '#ffffff' }}
-          onMouseOver={(e) => {
-            e.currentTarget.style.backgroundColor = '#1e3a8a';
-          }}
-          onMouseOut={(e) => {
-            e.currentTarget.style.backgroundColor = '#1e40af';
-          }}
-          title="Export quote to NetSuite Excel format"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
-          </svg>
-          Export to NetSuite
-        </button>
+        {/* Export Dropdown */}
+        <div className="relative group">
+          <button
+            type="button"
+            className="px-4 py-3 font-medium rounded-lg transition-colors flex items-center gap-2"
+            style={{ backgroundColor: '#1e40af', color: '#ffffff' }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.backgroundColor = '#1e3a8a';
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.backgroundColor = '#1e40af';
+            }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
+            </svg>
+            Export
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+            </svg>
+          </button>
+          {/* Dropdown Menu */}
+          <div className="absolute right-0 mt-1 w-48 bg-white rounded-lg shadow-lg border border-gray-200 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50">
+            <button
+              type="button"
+              onClick={exportToNetSuite}
+              className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 rounded-t-lg flex items-center gap-2"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd" />
+              </svg>
+              NetSuite Excel
+            </button>
+            <button
+              type="button"
+              onClick={exportToSchedule}
+              className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm2 10a1 1 0 10-2 0v3a1 1 0 102 0v-3zm2-3a1 1 0 011 1v5a1 1 0 11-2 0v-5a1 1 0 011-1zm4-1a1 1 0 10-2 0v7a1 1 0 102 0V8z" clipRule="evenodd" />
+              </svg>
+              Schedule Excel (UK)
+            </button>
+            <button
+              type="button"
+              onClick={exportToSchedulePDF}
+              className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 flex items-center gap-2"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd" />
+              </svg>
+              Schedule PDF (UK)
+            </button>
+            <button
+              type="button"
+              disabled
+              className="w-full px-4 py-2 text-left text-sm text-gray-400 cursor-not-allowed rounded-b-lg flex items-center gap-2"
+              title="Coming soon"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm2 10a1 1 0 10-2 0v3a1 1 0 102 0v-3zm2-3a1 1 0 011 1v5a1 1 0 11-2 0v-5a1 1 0 011-1zm4-1a1 1 0 10-2 0v7a1 1 0 102 0V8z" clipRule="evenodd" />
+              </svg>
+              Schedule (US)
+            </button>
+          </div>
+        </div>
 
         {/* Generate PDF Button */}
         <button
