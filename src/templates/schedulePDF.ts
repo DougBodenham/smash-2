@@ -345,7 +345,7 @@ export function generateScheduleHTML(data: SchedulePDFData): string {
     <body>
       <!-- Header -->
       <div class="header">
-        ${data.logoBase64 ? `<img src="data:image/png;base64,${data.logoBase64}" class="logo" />` : '<div style="width: 150px;"></div>'}
+        ${data.logoBase64 ? `<img src="${data.logoBase64}" class="logo" />` : '<div style="width: 150px;"></div>'}
         <div class="project-info">
           <div class="project-name">${escapeHtml(data.projectName)}</div>
           <div class="date">Date: ${formatDate(new Date())}</div>

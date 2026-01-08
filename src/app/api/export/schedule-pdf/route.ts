@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
 import puppeteer from 'puppeteer';
 import { generateScheduleHTML, type SchedulePDFData } from '@/templates/schedulePDF';
+import { imageUrlToBase64 } from '@/lib/imageToBase64';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// Read logo file and convert to base64
+// Read logo file and convert to base64 data URL
 function getLogoBase64(): string {
   try {
     const logoPath = path.join(process.cwd(), 'public', 'tfp-logo.png');
     const logoBuffer = fs.readFileSync(logoPath);
-    return logoBuffer.toString('base64');
+    return `data:image/png;base64,${logoBuffer.toString('base64')}`;
   } catch (error) {
     console.warn('Could not load logo:', error);
     return '';
@@ -22,10 +23,71 @@ export async function POST(request: Request) {
   try {
     const requestData = await request.json();
 
-    // Add logo to data
+    // Debug: Log incoming image URLs
+    console.log('=== SCHEDULE PDF IMAGE DEBUG ===');
+    console.log('Number of jobs:', requestData.jobSummaries?.length || 0);
+    let totalImages = 0;
+    for (const job of requestData.jobSummaries || []) {
+      console.log(`Job ${job.jobNumber}: ${job.lineItems?.length || 0} line items`);
+      for (const item of job.lineItems || []) {
+        if (item.productImageUrl) {
+          console.log('  Product image:', item.productImageUrl?.substring(0, 100));
+          totalImages++;
+        }
+        if (item.fabricImageUrl) {
+          console.log('  Fabric image:', item.fabricImageUrl?.substring(0, 100));
+          totalImages++;
+        }
+      }
+    }
+    console.log('Total images to convert:', totalImages);
+    console.log('=== END IMAGE DEBUG ===');
+
+    // Convert all line item images to base64 (Puppeteer can't fetch external URLs)
+    const jobSummariesWithBase64 = await Promise.all(
+      requestData.jobSummaries.map(async (job: SchedulePDFData['jobSummaries'][0]) => ({
+        ...job,
+        lineItems: await Promise.all(
+          job.lineItems.map(async (item) => ({
+            ...item,
+            productImageUrl: item.productImageUrl
+              ? await imageUrlToBase64(item.productImageUrl)
+              : null,
+            fabricImageUrl: item.fabricImageUrl
+              ? await imageUrlToBase64(item.fabricImageUrl)
+              : null,
+          }))
+        ),
+      }))
+    );
+
+    // Debug: Log conversion results
+    let convertedCount = 0;
+    let failedCount = 0;
+    for (const job of jobSummariesWithBase64) {
+      for (const item of job.lineItems) {
+        if (item.productImageUrl?.startsWith('data:')) convertedCount++;
+        else if (requestData.jobSummaries.find((j: SchedulePDFData['jobSummaries'][0]) =>
+          j.lineItems.find((i: SchedulePDFData['jobSummaries'][0]['lineItems'][0]) =>
+            i.productImageUrl && i.productImageUrl === item.productImageUrl
+          )
+        )) failedCount++;
+
+        if (item.fabricImageUrl?.startsWith('data:')) convertedCount++;
+      }
+    }
+    console.log('=== IMAGE CONVERSION RESULTS ===');
+    console.log('Successfully converted:', convertedCount);
+    console.log('=== END CONVERSION RESULTS ===');
+
+    // Add logo and converted images to data
+    const logoBase64 = getLogoBase64();
+    console.log('Logo loaded:', logoBase64 ? 'Yes (' + logoBase64.length + ' chars)' : 'No');
+
     const data: SchedulePDFData = {
       ...requestData,
-      logoBase64: getLogoBase64(),
+      logoBase64,
+      jobSummaries: jobSummariesWithBase64,
     };
 
     // Generate HTML

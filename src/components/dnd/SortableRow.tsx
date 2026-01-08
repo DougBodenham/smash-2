@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
@@ -34,6 +34,13 @@ export function SortableRow({
   onMouseEnter,
   onMouseLeave,
 }: SortableRowProps) {
+  // Track mount state to avoid hydration mismatch with DnD aria attributes
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
   const {
     attributes,
     listeners,
@@ -52,6 +59,9 @@ export function SortableRow({
     ...customStyle,
   };
 
+  // Only apply DnD attributes after client mount to prevent hydration mismatch
+  const dndAttributes = isMounted ? attributes : {};
+
   return (
     <tr
       ref={setNodeRef}
@@ -59,13 +69,13 @@ export function SortableRow({
       className={className}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      {...attributes}
+      {...dndAttributes}
     >
       {React.Children.map(children, (child, index) => {
         // Pass drag listeners to the first cell (which contains the drag handle)
         if (index === 0 && React.isValidElement<DragHandleCellProps>(child)) {
           return React.cloneElement(child, {
-            dragListeners: listeners,
+            dragListeners: isMounted ? listeners : undefined,
             isDragging,
           });
         }
