@@ -13,6 +13,7 @@ export interface SubheadingRow {
   id: string;
   type: 'subheading';
   title: string;
+  contextImageUrl?: string | null;
 }
 
 export type PurchasingCurrency = 'GBP' | 'USD' | 'EUR' | 'INR';

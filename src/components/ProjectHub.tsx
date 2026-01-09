@@ -16,6 +16,7 @@ import { ProgrammeView } from './ProgrammeView';
 import { MoodboardView } from './MoodboardView';
 import { TasksView, getIncompleteTaskCount } from './TasksView';
 import { FloorPlansView } from './FloorPlansView';
+import { ResourceSchedule } from './ResourceSchedule';
 import {
   useProject,
   useSubsidiaries,
@@ -25,6 +26,10 @@ import {
   useCreateJob,
   type ProjectWithDetails,
 } from '@/hooks/useProjects';
+import {
+  useProjectLivingBudgets,
+  useCreateLivingBudget,
+} from '@/hooks/useLivingBudget';
 
 // Format currency
 const formatCurrency = (value: number): string => {
@@ -87,7 +92,7 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] =
 // Subsidiary options will now be fetched from Supabase
 
 // Tab type
-type TabId = 'overview' | 'budgets' | 'programme' | 'moodboard' | 'tasks' | 'floor-plans' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
+type TabId = 'overview' | 'budgets' | 'programme' | 'resources' | 'moodboard' | 'tasks' | 'floor-plans' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
 
 interface Tab {
   id: TabId;
@@ -100,6 +105,7 @@ const TABS: Tab[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'budgets', label: 'Budgets' },
   { id: 'programme', label: 'Programme' },
+  { id: 'resources', label: 'Resources' },
   { id: 'moodboard', label: 'Moodboard' },
   { id: 'tasks', label: 'Tasks', showCount: true },
   { id: 'floor-plans', label: 'Floor Plans' },
@@ -519,16 +525,32 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
 // Budgets Tab Content
 function BudgetsTab({ project }: { project: Project }) {
   const { budgets: rawBudgets, loading: budgetsLoading } = useBudgets(project.id);
+  const { budgets: livingBudgets, loading: livingLoading } = useProjectLivingBudgets(project.id);
+  const { createBudget: createLivingBudget, creating: creatingLiving } = useCreateLivingBudget();
   const [showTypeSelector, setShowTypeSelector] = useState(false);
 
-  // Transform budgets to match the expected format
-  const budgets = useMemo(() => rawBudgets.map(b => ({
+  // Transform workplace budgets to match the expected format
+  const workplaceBudgets = useMemo(() => rawBudgets.map(b => ({
     id: b.id,
     title: b.name,
-    type: b.budgetType,
+    type: b.budgetType as 'standard' | 'multi-floor',
+    category: 'workplace' as const,
     status: b.status.toLowerCase() as 'draft' | 'issued' | 'approved',
     updatedAt: b.updatedAt,
   })), [rawBudgets]);
+
+  // Transform living budgets to match the expected format
+  const apartmentBudgets = useMemo(() => livingBudgets.map(b => ({
+    id: b.id,
+    title: b.name,
+    type: 'apartment' as const,
+    category: 'living' as const,
+    status: b.status.toLowerCase() as 'draft' | 'issued' | 'approved',
+    updatedAt: b.updated_at,
+  })), [livingBudgets]);
+
+  // Combine all budgets
+  const allBudgets = useMemo(() => [...workplaceBudgets, ...apartmentBudgets], [workplaceBudgets, apartmentBudgets]);
 
   const statusColors = {
     draft: { bg: '#f3f4f6', color: '#6b7280' },
@@ -536,13 +558,25 @@ function BudgetsTab({ project }: { project: Project }) {
     approved: { bg: '#dcfce7', color: '#166534' },
   };
 
-  const typeColors = {
+  const typeColors: Record<string, { bg: string; color: string }> = {
     standard: { bg: '#f3e8ff', color: '#7c3aed' },
     'multi-floor': { bg: '#dbeafe', color: '#1e40af' },
+    apartment: { bg: '#fef3c7', color: '#92400e' },
+  };
+
+  const isLoading = budgetsLoading || livingLoading;
+
+  // Handle creating a new apartment budget
+  const handleCreateApartmentBudget = async () => {
+    const result = await createLivingBudget(project.id);
+    if (result) {
+      // Redirect to the new budget
+      window.location.href = `/living-budget/${result.id}`;
+    }
   };
 
   // Loading state
-  if (budgetsLoading) {
+  if (isLoading) {
     return (
       <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
         <div className="animate-spin w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full mx-auto mb-4"></div>
@@ -551,7 +585,7 @@ function BudgetsTab({ project }: { project: Project }) {
     );
   }
 
-  if (budgets.length === 0 && !showTypeSelector) {
+  if (allBudgets.length === 0 && !showTypeSelector) {
     return (
       <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
         <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-purple-50 flex items-center justify-center">
@@ -584,7 +618,7 @@ function BudgetsTab({ project }: { project: Project }) {
     return (
       <div className="bg-white rounded-lg border border-gray-200 p-8">
         <h3 className="text-lg font-semibold text-gray-800 mb-6 text-center">Select Budget Type</h3>
-        <div className="grid grid-cols-2 gap-6 max-w-2xl mx-auto">
+        <div className="grid grid-cols-3 gap-6 max-w-3xl mx-auto">
           <Link
             href={`/budget/new-standard-${project.id}`}
             className="p-6 rounded-lg border-2 border-gray-200 hover:border-purple-400 transition-colors text-center group"
@@ -609,6 +643,19 @@ function BudgetsTab({ project }: { project: Project }) {
             <h4 className="font-semibold text-gray-800 mb-2">Multi-Floor Budget</h4>
             <p className="text-sm text-gray-500">Multiple floors with quantities spread across floor columns</p>
           </Link>
+          <button
+            onClick={handleCreateApartmentBudget}
+            disabled={creatingLiving}
+            className="p-6 rounded-lg border-2 border-gray-200 hover:border-amber-400 transition-colors text-center group disabled:opacity-50"
+          >
+            <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-amber-100 flex items-center justify-center group-hover:bg-amber-200 transition-colors">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+              </svg>
+            </div>
+            <h4 className="font-semibold text-gray-800 mb-2">Apartment Budget</h4>
+            <p className="text-sm text-gray-500">{creatingLiving ? 'Creating...' : 'Residential units with typology grid for BTR/PBSA projects'}</p>
+          </button>
         </div>
         <div className="text-center mt-6">
           <button
@@ -650,50 +697,55 @@ function BudgetsTab({ project }: { project: Project }) {
           <div className="col-span-2 text-right">Actions</div>
         </div>
 
-        {budgets.map((budget) => (
-          <Link
-            key={budget.id}
-            href={`/budget/${budget.id}`}
-            className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-purple-50 transition-colors"
-          >
-            <div className="col-span-4">
-              <span className="text-sm font-medium text-gray-800">{budget.title}</span>
-            </div>
-            <div className="col-span-2">
-              <span
-                className="text-xs px-2 py-1 rounded-full font-medium"
-                style={{
-                  backgroundColor: typeColors[budget.type].bg,
-                  color: typeColors[budget.type].color,
-                }}
-              >
-                {budget.type === 'multi-floor' ? 'Multi-Floor' : 'Standard'}
-              </span>
-            </div>
-            <div className="col-span-2">
-              <span
-                className="text-xs px-2 py-1 rounded-full font-medium capitalize"
-                style={{
-                  backgroundColor: statusColors[budget.status].bg,
-                  color: statusColors[budget.status].color,
-                }}
-              >
-                {budget.status}
-              </span>
-            </div>
-            <div className="col-span-2 text-sm text-gray-500">
-              {formatDate(budget.updatedAt)}
-            </div>
-            <div className="col-span-2 text-right">
-              <span
-                className="text-xs px-3 py-1 rounded font-medium transition-colors"
-                style={{ color: '#7c3aed' }}
-              >
-                Edit →
-              </span>
-            </div>
-          </Link>
-        ))}
+        {allBudgets.map((budget) => {
+          const budgetUrl = budget.category === 'living' ? `/living-budget/${budget.id}` : `/budget/${budget.id}`;
+          const typeLabel = budget.type === 'multi-floor' ? 'Multi-Floor' : budget.type === 'apartment' ? 'Apartment' : 'Standard';
+
+          return (
+            <Link
+              key={budget.id}
+              href={budgetUrl}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-purple-50 transition-colors"
+            >
+              <div className="col-span-4">
+                <span className="text-sm font-medium text-gray-800">{budget.title}</span>
+              </div>
+              <div className="col-span-2">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium"
+                  style={{
+                    backgroundColor: typeColors[budget.type]?.bg || '#f3f4f6',
+                    color: typeColors[budget.type]?.color || '#6b7280',
+                  }}
+                >
+                  {typeLabel}
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
+                  style={{
+                    backgroundColor: statusColors[budget.status]?.bg || '#f3f4f6',
+                    color: statusColors[budget.status]?.color || '#6b7280',
+                  }}
+                >
+                  {budget.status}
+                </span>
+              </div>
+              <div className="col-span-2 text-sm text-gray-500">
+                {formatDate(budget.updatedAt)}
+              </div>
+              <div className="col-span-2 text-right">
+                <span
+                  className="text-xs px-3 py-1 rounded font-medium transition-colors"
+                  style={{ color: budget.category === 'living' ? '#92400e' : '#7c3aed' }}
+                >
+                  Edit →
+                </span>
+              </div>
+            </Link>
+          );
+        })}
       </div>
     </div>
   );
@@ -1040,7 +1092,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
   const projectDeliveryDate = getProjectDeliveryDate(project);
 
   // Use wider container for Programme tab
-  const containerMaxWidth = activeTab === 'programme' ? '95vw' : '1200px';
+  const containerMaxWidth = (activeTab === 'programme' || activeTab === 'resources') ? '95vw' : '1200px';
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto" style={{ maxWidth: containerMaxWidth }}>
@@ -1204,6 +1256,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
         )}
         {activeTab === 'budgets' && <BudgetsTab project={project} />}
         {activeTab === 'programme' && <ProgrammeView project={project} />}
+        {activeTab === 'resources' && <ResourceSchedule projectId={project.id} />}
         {activeTab === 'moodboard' && <MoodboardView project={project} />}
         {activeTab === 'tasks' && <TasksView project={project} />}
         {activeTab === 'floor-plans' && <FloorPlansView project={project} />}

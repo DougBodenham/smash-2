@@ -29,6 +29,9 @@ import { SupplierQuoteImportModal, ImportedLineItem } from './SupplierQuoteImpor
 import { QuoteInfo } from '@/config/productCapturePrompts';
 import { downloadNetSuiteExcel, type ExportContext } from '@/lib/netsuiteExport';
 import { downloadScheduleExcel, downloadSchedulePDFPuppeteer, type ScheduleExportContext } from '@/lib/scheduleExport';
+import { ContextImageUploadModal } from './ContextImageUploadModal';
+import { GenerateSceneModal } from './GenerateSceneModal';
+import { getProductsUnderSubheading } from '@/lib/sceneGeneratorHelpers';
 
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
@@ -1128,6 +1131,9 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
   const [showScreenshotCaptureModal, setShowScreenshotCaptureModal] = useState(false);
   const [showSupplierQuoteModal, setShowSupplierQuoteModal] = useState(false);
   const [quoteId, setQuoteId] = useState<string | null>(null);
+  // Scene generator state
+  const [contextImageUploadSubheading, setContextImageUploadSubheading] = useState<SubheadingRow | null>(null);
+  const [generateSceneSubheading, setGenerateSceneSubheading] = useState<SubheadingRow | null>(null);
   const [showIntercompanyColumns, setShowIntercompanyColumns] = useState(() => {
     // Load preference from localStorage
     if (typeof window !== 'undefined') {
@@ -1565,6 +1571,39 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
         row.type === 'lineItem' && row.id === id ? { ...row, fabricImage } : row
       ),
     }));
+  };
+
+  // Handle context image upload for subheadings (for scene generation)
+  const handleContextImageUpload = async (base64: string, file: File) => {
+    if (!contextImageUploadSubheading || !quoteId) return;
+
+    // Upload to Supabase storage via API
+    const response = await fetch('/api/upload-context-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        base64,
+        quoteId,
+        subheadingId: contextImageUploadSubheading.id,
+        filename: file.name,
+      }),
+    });
+
+    const result = await response.json();
+    if (result.success && result.imageUrl) {
+      // Update the subheading row with the context image URL
+      setQuoteData((prev) => ({
+        ...prev,
+        rows: prev.rows.map((row) =>
+          row.type === 'subheading' && row.id === contextImageUploadSubheading.id
+            ? { ...row, contextImageUrl: result.imageUrl }
+            : row
+        ),
+      }));
+      setHasUnsavedChanges(true);
+    } else {
+      throw new Error(result.error || 'Failed to upload image');
+    }
   };
 
   // Handle purchasing currency change - auto-fetch exchange rate to selling currency
@@ -2979,15 +3018,64 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                         </div>
                       </DragHandleCell>
                       <td colSpan={27 + (showIntercompanyColumns ? 13 : 0) + (showIntrastatColumns ? 7 : 0)} className="py-2 px-2" style={{ backgroundColor: '#e4e4ce' }}>
-                        <input
-                          type="text"
-                          value={row.title}
-                          onChange={(e) => updateRow(row.id, 'title', e.target.value)}
-                          className="w-full px-2 py-1.5 text-sm font-medium rounded bg-white/50 border-0 focus:bg-white focus:outline-none"
-                          style={{ color: '#263c56' }}
-                          placeholder="Subheading..."
-                          ref={shouldFocus ? (el) => { if (el) { el.focus(); setFocusRowId(null); } } : undefined}
-                        />
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="text"
+                            value={row.title}
+                            onChange={(e) => updateRow(row.id, 'title', e.target.value)}
+                            className="flex-1 px-2 py-1.5 text-sm font-medium rounded bg-white/50 border-0 focus:bg-white focus:outline-none"
+                            style={{ color: '#263c56' }}
+                            placeholder="Subheading..."
+                            ref={shouldFocus ? (el) => { if (el) { el.focus(); setFocusRowId(null); } } : undefined}
+                          />
+                          {/* Context image and scene generator */}
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            {/* Context image thumbnail/upload */}
+                            {row.contextImageUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => setContextImageUploadSubheading(row)}
+                                className="relative group/img"
+                                title="Click to change context image"
+                              >
+                                <img
+                                  src={row.contextImageUrl}
+                                  alt="Context"
+                                  className="w-8 h-8 object-cover rounded border border-gray-300 hover:border-blue-400"
+                                />
+                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 rounded flex items-center justify-center transition-opacity">
+                                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-white" viewBox="0 0 20 20" fill="currentColor">
+                                    <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                                  </svg>
+                                </div>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setContextImageUploadSubheading(row)}
+                                className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                                title="Upload floor plan context image"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                              </button>
+                            )}
+                            {/* Generate scene button */}
+                            <button
+                              type="button"
+                              onClick={() => setGenerateSceneSubheading(row)}
+                              disabled={!row.contextImageUrl || getProductsUnderSubheading(quoteData.rows, row.id).length === 0}
+                              className="px-2 py-1 text-xs font-medium text-white bg-[#285742] hover:bg-[#1e4332] rounded disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 transition-colors"
+                              title={!row.contextImageUrl ? 'Upload context image first' : getProductsUnderSubheading(quoteData.rows, row.id).length === 0 ? 'Add products to this section first' : 'Generate AI room scene'}
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                                <path d="M5 2a1 1 0 011 1v1h1a1 1 0 010 2H6v1a1 1 0 01-2 0V6H3a1 1 0 010-2h1V3a1 1 0 011-1zm0 10a1 1 0 011 1v1h1a1 1 0 110 2H6v1a1 1 0 11-2 0v-1H3a1 1 0 110-2h1v-1a1 1 0 011-1zM12 2a1 1 0 01.967.744L14.146 7.2 17.5 9.134a1 1 0 010 1.732l-3.354 1.935-1.18 4.455a1 1 0 01-1.933 0L9.854 12.8 6.5 10.866a1 1 0 010-1.732l3.354-1.935 1.18-4.455A1 1 0 0112 2z" />
+                              </svg>
+                              Scene
+                            </button>
+                          </div>
+                        </div>
                       </td>
                       <td className="py-2 px-2 align-middle" style={{ backgroundColor: '#e4e4ce' }}>
                         <button type="button" onClick={() => removeRow(row.id)} disabled={quoteData.rows.length === 1} className="p-1.5 text-gray-500 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed opacity-0 group-hover:opacity-100" title="Remove">
@@ -3686,6 +3774,28 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
         onClose={() => setShowSupplierQuoteModal(false)}
         onImportItems={handleImportSupplierQuote}
       />
+
+      {/* Context Image Upload Modal */}
+      <ContextImageUploadModal
+        isOpen={!!contextImageUploadSubheading}
+        onClose={() => setContextImageUploadSubheading(null)}
+        onUpload={handleContextImageUpload}
+        existingImageUrl={contextImageUploadSubheading?.contextImageUrl}
+        subheadingTitle={contextImageUploadSubheading?.title || 'Section'}
+      />
+
+      {/* Generate Scene Modal */}
+      {generateSceneSubheading && quoteId && (
+        <GenerateSceneModal
+          isOpen={!!generateSceneSubheading}
+          onClose={() => setGenerateSceneSubheading(null)}
+          subheadingTitle={generateSceneSubheading.title || 'Section'}
+          contextImageUrl={generateSceneSubheading.contextImageUrl || ''}
+          products={getProductsUnderSubheading(quoteData.rows, generateSceneSubheading.id)}
+          quoteId={quoteId}
+          subheadingId={generateSceneSubheading.id}
+        />
+      )}
     </div>
   );
 }

@@ -25,67 +25,125 @@ export function useLivingBudget(budgetId: string | null) {
 
   const loadBudget = useCallback(async () => {
     if (!budgetId) {
+      console.log('[useLivingBudget] No budgetId provided, skipping load');
       setLoading(false);
       return;
     }
 
+    console.log('[useLivingBudget] Starting load for budget:', budgetId);
     setLoading(true);
     setError(null);
 
     try {
       // Load budget
+      console.log('[useLivingBudget] Querying living_budgets table...');
       const { data: budgetData, error: budgetError } = await db
         .from('living_budgets')
         .select('*')
         .eq('id', budgetId)
         .single();
 
-      if (budgetError) throw budgetError;
+      if (budgetError) {
+        console.error('[useLivingBudget] living_budgets query error:', {
+          message: budgetError.message,
+          code: budgetError.code,
+          details: budgetError.details,
+          hint: budgetError.hint,
+        });
+        throw budgetError;
+      }
+      console.log('[useLivingBudget] Budget loaded:', budgetData);
 
       // Load apartment types
+      console.log('[useLivingBudget] Querying apartment_types table...');
       const { data: apartmentData, error: apartmentError } = await db
         .from('apartment_types')
         .select('*')
         .eq('living_budget_id', budgetId)
         .order('sort_order');
 
-      if (apartmentError) throw apartmentError;
+      if (apartmentError) {
+        console.error('[useLivingBudget] apartment_types query error:', {
+          message: apartmentError.message,
+          code: apartmentError.code,
+          details: apartmentError.details,
+          hint: apartmentError.hint,
+        });
+        throw apartmentError;
+      }
+      console.log('[useLivingBudget] Apartment types loaded:', apartmentData?.length || 0, 'records');
 
       // Load all active typologies
+      console.log('[useLivingBudget] Querying living_typologies table...');
       const { data: typologyData, error: typologyError } = await db
         .from('living_typologies')
         .select('*')
         .eq('is_active', true)
         .order('sort_order');
 
-      if (typologyError) throw typologyError;
+      if (typologyError) {
+        console.error('[useLivingBudget] living_typologies query error:', {
+          message: typologyError.message,
+          code: typologyError.code,
+          details: typologyError.details,
+          hint: typologyError.hint,
+        });
+        throw typologyError;
+      }
+      console.log('[useLivingBudget] Typologies loaded:', typologyData?.length || 0, 'records');
 
       // Load budget items (the grid cells)
+      console.log('[useLivingBudget] Querying living_budget_items table...');
       const { data: itemsData, error: itemsError } = await db
         .from('living_budget_items')
         .select('*')
         .eq('living_budget_id', budgetId);
 
-      if (itemsError) throw itemsError;
+      if (itemsError) {
+        console.error('[useLivingBudget] living_budget_items query error:', {
+          message: itemsError.message,
+          code: itemsError.code,
+          details: itemsError.details,
+          hint: itemsError.hint,
+        });
+        throw itemsError;
+      }
+      console.log('[useLivingBudget] Budget items loaded:', itemsData?.length || 0, 'records');
 
       // Load show flat items
+      console.log('[useLivingBudget] Querying show_flat_items table...');
       const { data: showFlatData, error: showFlatError } = await db
         .from('show_flat_items')
         .select('*')
         .eq('living_budget_id', budgetId);
 
-      if (showFlatError) throw showFlatError;
+      if (showFlatError) {
+        console.error('[useLivingBudget] show_flat_items query error:', {
+          message: showFlatError.message,
+          code: showFlatError.code,
+          details: showFlatError.details,
+          hint: showFlatError.hint,
+        });
+        throw showFlatError;
+      }
+      console.log('[useLivingBudget] Show flat items loaded:', showFlatData?.length || 0, 'records');
 
+      console.log('[useLivingBudget] All queries successful, setting state');
       setBudget(budgetData);
       setApartmentTypes(apartmentData || []);
       setTypologies(typologyData || []);
       setItems(itemsData || []);
       setShowFlatItems(showFlatData || []);
     } catch (err) {
-      console.error('Error loading living budget:', err);
+      console.error('[useLivingBudget] Error loading living budget:', err);
+      // Log full error object for debugging
+      if (err && typeof err === 'object') {
+        console.error('[useLivingBudget] Full error object:', JSON.stringify(err, null, 2));
+      }
       setError(err instanceof Error ? err.message : 'Failed to load budget');
     } finally {
       setLoading(false);
+      console.log('[useLivingBudget] Load complete');
     }
   }, [budgetId]);
 
@@ -99,7 +157,17 @@ export function useLivingBudget(budgetId: string | null) {
     typologyId: string,
     quantity: number
   ) => {
-    if (!budgetId) return;
+    if (!budgetId) {
+      console.warn('[useLivingBudget] updateCell called without budgetId');
+      return;
+    }
+
+    console.log('[useLivingBudget] Updating cell:', {
+      budgetId,
+      apartmentTypeId,
+      typologyId,
+      quantity,
+    });
 
     try {
       const { data, error } = await db
@@ -115,7 +183,17 @@ export function useLivingBudget(budgetId: string | null) {
         .select()
         .single();
 
-      if (error) throw error;
+      if (error) {
+        console.error('[useLivingBudget] Update cell error:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        });
+        throw error;
+      }
+
+      console.log('[useLivingBudget] Cell updated successfully:', data);
 
       if (data) {
         setItems(prev => {
@@ -131,13 +209,25 @@ export function useLivingBudget(budgetId: string | null) {
         });
       }
     } catch (err) {
-      console.error('Error updating cell:', err);
+      console.error('[useLivingBudget] Error updating cell:', err);
+      if (err && typeof err === 'object') {
+        console.error('[useLivingBudget] Full error:', JSON.stringify(err, null, 2));
+      }
     }
   }, [budgetId]);
 
   // Update show flat quantity for a typology
   const updateShowFlat = useCallback(async (typologyId: string, quantity: number) => {
-    if (!budgetId) return;
+    if (!budgetId) {
+      console.warn('[useLivingBudget] updateShowFlat called without budgetId');
+      return;
+    }
+
+    console.log('[useLivingBudget] Updating show flat:', {
+      budgetId,
+      typologyId,
+      quantity,
+    });
 
     try {
       const { data, error } = await db
@@ -152,7 +242,17 @@ export function useLivingBudget(budgetId: string | null) {
         .select()
         .single();
 
-      if (error) throw error;
+      if (error) {
+        console.error('[useLivingBudget] Update show flat error:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        });
+        throw error;
+      }
+
+      console.log('[useLivingBudget] Show flat updated successfully:', data);
 
       if (data) {
         setShowFlatItems(prev => {
@@ -166,7 +266,10 @@ export function useLivingBudget(budgetId: string | null) {
         });
       }
     } catch (err) {
-      console.error('Error updating show flat:', err);
+      console.error('[useLivingBudget] Error updating show flat:', err);
+      if (err && typeof err === 'object') {
+        console.error('[useLivingBudget] Full error:', JSON.stringify(err, null, 2));
+      }
     }
   }, [budgetId]);
 
@@ -309,8 +412,10 @@ export function useCreateLivingBudget() {
   const [creating, setCreating] = useState(false);
 
   const createBudget = async (projectId: string, name?: string) => {
+    console.log('[useCreateLivingBudget] Creating budget for project:', projectId);
     setCreating(true);
     try {
+      console.log('[useCreateLivingBudget] Inserting into living_budgets...');
       const { data, error } = await db
         .from('living_budgets')
         .insert({
@@ -325,13 +430,23 @@ export function useCreateLivingBudget() {
         .select()
         .single();
 
-      if (error) throw error;
+      if (error) {
+        console.error('[useCreateLivingBudget] Insert error:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        });
+        throw error;
+      }
+      console.log('[useCreateLivingBudget] Budget created:', data);
 
       // Add some default apartment types
       if (data) {
+        console.log('[useCreateLivingBudget] Adding default apartment types...');
         const defaultTypes = ['1B2P', '2B3P', '2B4P', '3B5P'];
         for (let i = 0; i < defaultTypes.length; i++) {
-          await db
+          const { error: aptError } = await db
             .from('apartment_types')
             .insert({
               living_budget_id: data.id,
@@ -341,12 +456,19 @@ export function useCreateLivingBudget() {
               furnished_quantity: 0,
               sort_order: i,
             });
+          if (aptError) {
+            console.error('[useCreateLivingBudget] Error adding apartment type:', defaultTypes[i], aptError);
+          }
         }
+        console.log('[useCreateLivingBudget] Default apartment types added');
       }
 
       return data;
     } catch (err) {
-      console.error('Error creating living budget:', err);
+      console.error('[useCreateLivingBudget] Error creating living budget:', err);
+      if (err && typeof err === 'object') {
+        console.error('[useCreateLivingBudget] Full error:', JSON.stringify(err, null, 2));
+      }
       return null;
     } finally {
       setCreating(false);
@@ -363,11 +485,13 @@ export function useProjectLivingBudgets(projectId: string | null) {
 
   useEffect(() => {
     if (!projectId) {
+      console.log('[useProjectLivingBudgets] No projectId, skipping load');
       setLoading(false);
       return;
     }
 
     async function loadBudgets() {
+      console.log('[useProjectLivingBudgets] Loading budgets for project:', projectId);
       setLoading(true);
       const { data, error } = await db
         .from('living_budgets')
@@ -375,8 +499,16 @@ export function useProjectLivingBudgets(projectId: string | null) {
         .eq('project_id', projectId)
         .order('created_at', { ascending: false });
 
-      if (!error && data) {
-        setBudgets(data);
+      if (error) {
+        console.error('[useProjectLivingBudgets] Query error:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        });
+      } else {
+        console.log('[useProjectLivingBudgets] Loaded', data?.length || 0, 'budgets');
+        setBudgets(data || []);
       }
       setLoading(false);
     }

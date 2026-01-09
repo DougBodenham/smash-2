@@ -541,6 +541,47 @@ export interface Database {
 }
 
 // ============================================
+// RESOURCE SCHEDULE
+// ============================================
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string | null;
+  role: string;
+  default_day_rate: number;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface RoleDayRate {
+  id: string;
+  role_name: string;
+  day_rate: number;
+  created_at: string;
+}
+
+export interface ResourceSchedule {
+  id: string;
+  project_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResourceAllocation {
+  id: string;
+  resource_schedule_id: string;
+  team_member_id: string;
+  phase: string;
+  days: number;
+  day_rate: number | null;
+  notes: string | null;
+  created_at: string;
+}
+
+// ============================================
 // HELPER TYPES
 // ============================================
 
