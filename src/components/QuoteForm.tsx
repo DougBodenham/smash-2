@@ -36,6 +36,7 @@ import { getProductsUnderSubheading } from '@/lib/sceneGeneratorHelpers';
 interface QuoteFormProps {
   projectId?: string; // If provided, syncs with project jobs
   jobId?: string; // If provided, works with a specific job's quote in Supabase
+  quoteId?: string; // If provided, loads quote directly by ID (for living budget quotes)
 }
 
 // Generate proper UUIDs for line items to match database format
@@ -1071,11 +1072,11 @@ function InsertMenu({
   );
 }
 
-export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
+export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
   // Fetch job data if jobId is provided (for Supabase mode)
   const { job: jobData, loading: jobLoading } = useJob(jobId || '');
 
-  // Fetch quote data from Supabase if jobId is provided
+  // Fetch quote data from Supabase - either by quoteId or jobId
   const {
     quote: supabaseQuote,
     lineItems: supabaseLineItems,
@@ -1083,7 +1084,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
     saveStatus,
     setSaveStatus,
     refetch: refetchQuote,
-  } = useQuoteForJob(jobId || null);
+  } = useQuoteForJob(jobId || null, quoteId || null);
 
   // Hooks for saving to Supabase
   const { createQuote } = useCreateQuote();
@@ -1130,7 +1131,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
   const [showPOPreviewModal, setShowPOPreviewModal] = useState(false);
   const [showScreenshotCaptureModal, setShowScreenshotCaptureModal] = useState(false);
   const [showSupplierQuoteModal, setShowSupplierQuoteModal] = useState(false);
-  const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [activeQuoteId, setActiveQuoteId] = useState<string | null>(null);
   // Scene generator state
   const [contextImageUploadSubheading, setContextImageUploadSubheading] = useState<SubheadingRow | null>(null);
   const [generateSceneSubheading, setGenerateSceneSubheading] = useState<SubheadingRow | null>(null);
@@ -1348,7 +1349,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
           sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
           rows: rows.length > 0 ? rows : [emptyLineItem()],
         }));
-        setQuoteId(supabaseQuote.id);
+        setActiveQuoteId(supabaseQuote.id);
       } else if (supabaseQuote && supabaseLineItems.length === 0) {
         // Quote exists but no line items
         console.log('[QuoteForm] Quote exists but no line items:', {
@@ -1363,7 +1364,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
           sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
           rows: [emptyLineItem()],
         }));
-        setQuoteId(supabaseQuote.id);
+        setActiveQuoteId(supabaseQuote.id);
       } else {
         // No existing quote - start fresh
         console.log('[QuoteForm] No existing quote, starting fresh');
@@ -1393,17 +1394,18 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
       setSaveStatus('saving');
 
       try {
-        let currentQuoteId = quoteId;
+        // Use existing quote ID from prop, state, or supabase query
+        let currentQuoteId: string | null | undefined = quoteId || activeQuoteId || supabaseQuote?.id;
 
-        // Create quote if it doesn't exist
-        if (!currentQuoteId) {
+        // Create quote if it doesn't exist and we have a jobId
+        if (!currentQuoteId && jobId) {
           currentQuoteId = await createQuote({
             jobId,
             quoteReference: quoteData.referenceNumber,
             sellingCurrency: quoteData.sellingCurrency,
           });
           if (currentQuoteId) {
-            setQuoteId(currentQuoteId);
+            setActiveQuoteId(currentQuoteId);
           }
         }
 
@@ -1440,7 +1442,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [jobId, isInitialized, hasUnsavedChanges, quoteId, quoteData, createQuote, saveAllLineItems, updateJobTotals, convertToSupabase, setSaveStatus]);
+  }, [jobId, isInitialized, hasUnsavedChanges, quoteId, activeQuoteId, supabaseQuote?.id, quoteData, createQuote, saveAllLineItems, updateJobTotals, convertToSupabase, setSaveStatus]);
 
   // Warn user before navigating away with unsaved changes
   useEffect(() => {
@@ -1575,7 +1577,8 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
 
   // Handle context image upload for subheadings (for scene generation)
   const handleContextImageUpload = async (base64: string, file: File) => {
-    if (!contextImageUploadSubheading || !quoteId) return;
+    const effectiveQuoteId = quoteId || activeQuoteId || supabaseQuote?.id;
+    if (!contextImageUploadSubheading || !effectiveQuoteId) return;
 
     // Upload to Supabase storage via API
     const response = await fetch('/api/upload-context-image', {
@@ -1583,7 +1586,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         base64,
-        quoteId,
+        quoteId: effectiveQuoteId,
         subheadingId: contextImageUploadSubheading.id,
         filename: file.name,
       }),
@@ -3785,14 +3788,14 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
       />
 
       {/* Generate Scene Modal */}
-      {generateSceneSubheading && quoteId && (
+      {generateSceneSubheading && (quoteId || activeQuoteId || supabaseQuote?.id) && (
         <GenerateSceneModal
           isOpen={!!generateSceneSubheading}
           onClose={() => setGenerateSceneSubheading(null)}
           subheadingTitle={generateSceneSubheading.title || 'Section'}
           contextImageUrl={generateSceneSubheading.contextImageUrl || ''}
           products={getProductsUnderSubheading(quoteData.rows, generateSceneSubheading.id)}
-          quoteId={quoteId}
+          quoteId={(quoteId || activeQuoteId || supabaseQuote?.id)!}
           subheadingId={generateSceneSubheading.id}
         />
       )}

@@ -1,129 +1,25 @@
 'use client';
 
 import { useState, useMemo, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLivingBudget } from '@/hooks/useLivingBudget';
 import { TFPLoader } from '@/components/TFPLoader';
 import Link from 'next/link';
 import type { LivingBudgetTotals, LivingTypology, ApartmentType } from '@/types/living';
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  horizontalListSortingStrategy,
-  verticalListSortingStrategy,
-  useSortable,
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 
-// Sortable column header component
-function SortableColumnHeader({
-  typology,
-  onRemove,
-  children
-}: {
-  typology: LivingTypology;
-  onRemove: () => void;
-  children?: React.ReactNode;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: typology.id });
+// Helper function to get display category (strip prefix except for Outdoor)
+const getDisplayCategory = (fullCategory: string | undefined) => {
+  if (!fullCategory) return '';
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
+  // Keep full name for Outdoor items (context matters)
+  if (fullCategory.startsWith('Outdoor')) {
+    return fullCategory;
+  }
 
-  return (
-    <th
-      ref={setNodeRef}
-      style={style}
-      className="border border-gray-200 px-2 py-2 text-center text-xs font-semibold text-gray-700 min-w-[80px] relative group bg-gray-100"
-    >
-      <div
-        className="flex flex-col items-center cursor-grab active:cursor-grabbing"
-        {...attributes}
-        {...listeners}
-      >
-        <div className="truncate" title={typology.name}>{typology.name}</div>
-        <div className="text-[10px] text-gray-400 font-normal">{typology.category}</div>
-      </div>
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          if (confirm(`Remove "${typology.name}" column from this budget?`)) {
-            onRemove();
-          }
-        }}
-        className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-        title="Remove column"
-      >
-        ×
-      </button>
-      {children}
-    </th>
-  );
-}
-
-// Sortable apartment row component
-function SortableApartmentRow({
-  apartmentType,
-  children,
-  isEven,
-}: {
-  apartmentType: ApartmentType;
-  children: React.ReactNode;
-  isEven: boolean;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: apartmentType.id });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  return (
-    <tr
-      ref={setNodeRef}
-      style={style}
-      className={isEven ? 'bg-white' : 'bg-gray-50'}
-    >
-      <td
-        className={`border border-gray-200 px-2 py-1 sticky left-0 z-10 cursor-grab active:cursor-grabbing ${isEven ? 'bg-white' : 'bg-gray-50'}`}
-        {...attributes}
-        {...listeners}
-      >
-        <div className="flex items-center gap-1">
-          <span className="text-gray-400 text-xs">⋮⋮</span>
-        </div>
-      </td>
-      {children}
-    </tr>
-  );
-}
+  // Strip prefix for everything else
+  const parts = fullCategory.split(' - ');
+  return parts.length > 1 ? parts[1] : fullCategory;
+};
 
 interface Props {
   budgetId: string;
@@ -155,24 +51,42 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
     removeTypologyFromBudget,
     createCustomTypology,
     reorderBudgetTypologies,
+    // Quote sync
+    linkedQuoteId,
+    generateQuoteFromBudget,
+    syncQuoteFromBudget,
   } = useLivingBudget(budgetId);
+
+  const router = useRouter();
 
   const [editingCell, setEditingCell] = useState<string | null>(null);
   const [showAddTypologyModal, setShowAddTypologyModal] = useState(false);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newTypology, setNewTypology] = useState({ name: '', category: 'Living', price: 0 });
+  const [isSyncing, setIsSyncing] = useState(false);
 
-  // DnD sensors
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
+  // Handle quote sync/create action
+  const handleQuoteAction = async () => {
+    setIsSyncing(true);
+    try {
+      if (linkedQuoteId) {
+        // Sync existing quote
+        await syncQuoteFromBudget();
+        router.push(`/quote/${linkedQuoteId}`);
+      } else {
+        // Create new quote
+        const quote = await generateQuoteFromBudget();
+        if (quote) {
+          router.push(`/quote/${quote.id}`);
+        }
+      }
+    } catch (err) {
+      console.error('Error with quote:', err);
+      alert('Failed to sync/create quote');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   // Filter typologies to only show those in this budget, respecting budgetTypologies order
   const displayedTypologies = useMemo(() => {
@@ -288,32 +202,6 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
     setShowAddTypologyModal(false);
   };
 
-  // Handle column drag end (reorder typologies)
-  const handleColumnDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-      const oldIndex = displayedTypologies.findIndex(t => t.id === active.id);
-      const newIndex = displayedTypologies.findIndex(t => t.id === over.id);
-
-      const reordered = arrayMove(displayedTypologies, oldIndex, newIndex);
-      reorderBudgetTypologies(reordered.map(t => t.id));
-    }
-  };
-
-  // Handle row drag end (reorder apartment types)
-  const handleRowDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-      const oldIndex = apartmentTypes.findIndex(a => a.id === active.id);
-      const newIndex = apartmentTypes.findIndex(a => a.id === over.id);
-
-      const reordered = arrayMove(apartmentTypes, oldIndex, newIndex);
-      reorderApartmentTypes(reordered);
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -379,8 +267,27 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
               <button className="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">
                 Export Excel
               </button>
-              <button className="px-4 py-2 text-sm bg-[#285742] text-white rounded-lg hover:bg-[#1e4332]">
-                Sync to Quote
+              {linkedQuoteId && (
+                <Link
+                  href={`/quote/${linkedQuoteId}`}
+                  className="px-4 py-2 text-sm border border-blue-600 text-blue-600 rounded-lg hover:bg-blue-50 flex items-center gap-2"
+                >
+                  <span>View Quote</span>
+                </Link>
+              )}
+              <button
+                onClick={handleQuoteAction}
+                disabled={isSyncing}
+                className="px-4 py-2 text-sm bg-[#285742] text-white rounded-lg hover:bg-[#1e4332] flex items-center gap-2 disabled:opacity-50"
+              >
+                {isSyncing ? (
+                  <>
+                    <span className="animate-spin">⏳</span>
+                    <span>{linkedQuoteId ? 'Syncing...' : 'Creating...'}</span>
+                  </>
+                ) : (
+                  <span>{linkedQuoteId ? 'Sync to Quote' : 'Create Quote'}</span>
+                )}
               </button>
             </div>
           </div>
@@ -419,49 +326,50 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
           <table className="min-w-full border-collapse">
             <thead>
               {/* Typology headers row */}
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleColumnDragEnd}
-              >
-                <SortableContext
-                  items={displayedTypologies.map(t => t.id)}
-                  strategy={horizontalListSortingStrategy}
-                >
-                  <tr className="bg-gray-100">
-                    <th className="border border-gray-200 px-2 py-2 w-8 bg-gray-100">
-                      {/* Drag handle column header */}
-                    </th>
-                    <th className="border border-gray-200 px-3 py-2 text-left text-xs font-semibold text-gray-700 w-24 sticky left-8 bg-gray-100 z-10">
-                      Apt Code
-                    </th>
-                    <th className="border border-gray-200 px-3 py-2 text-left text-xs font-semibold text-gray-700 w-24">
-                      Type Name
-                    </th>
-                    <th className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-gray-700 w-20">
-                      Qty
-                    </th>
-                    <th className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-gray-700 w-20">
-                      Furnished
-                    </th>
-                    <th className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-gray-700 w-28 bg-blue-50">
-                      Per Apt £
-                    </th>
-                    {displayedTypologies.map(typ => (
-                      <SortableColumnHeader
-                        key={typ.id}
-                        typology={typ}
-                        onRemove={() => removeTypologyFromBudget(typ.id)}
-                      />
-                    ))}
-                    <th className="border border-gray-200 px-2 py-2 w-10"></th>
-                  </tr>
-                </SortableContext>
-              </DndContext>
+              <tr className="bg-gray-100">
+                <th className="border border-gray-200 px-3 py-2 text-left text-xs font-semibold text-gray-700 w-24 sticky left-0 bg-gray-100 z-10">
+                  Apt Code
+                </th>
+                <th className="border border-gray-200 px-3 py-2 text-left text-xs font-semibold text-gray-700 w-24">
+                  Type Name
+                </th>
+                <th className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-gray-700 w-20">
+                  Qty
+                </th>
+                <th className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-gray-700 w-20">
+                  Furnished
+                </th>
+                <th className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-gray-700 w-28 bg-blue-50">
+                  Per Apt £
+                </th>
+                {displayedTypologies.map(typ => (
+                  <th
+                    key={typ.id}
+                    className="border border-gray-200 px-2 py-2 text-center text-xs font-semibold text-gray-700 min-w-[80px] relative group bg-gray-100"
+                  >
+                    <div className="flex flex-col items-center">
+                      <div className="truncate" title={typ.name}>{typ.name}</div>
+                      <div className="text-[10px] text-gray-400 font-normal">{getDisplayCategory(typ.category)}</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (confirm(`Remove "${typ.name}" column from this budget?`)) {
+                          removeTypologyFromBudget(typ.id);
+                        }
+                      }}
+                      className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                      title="Remove column"
+                    >
+                      ×
+                    </button>
+                  </th>
+                ))}
+                <th className="border border-gray-200 px-2 py-2 w-10"></th>
+              </tr>
 
               {/* Unit prices row - now editable */}
               <tr className="bg-gray-50">
-                <td colSpan={5} className="border border-gray-200 px-3 py-2 text-right text-xs font-medium text-gray-600 sticky left-0 bg-gray-50 z-10">
+                <td colSpan={4} className="border border-gray-200 px-3 py-2 text-right text-xs font-medium text-gray-600 sticky left-0 bg-gray-50 z-10">
                   Unit Price
                 </td>
                 <td className="border border-gray-200 px-3 py-2 bg-blue-50"></td>
@@ -486,7 +394,7 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
 
               {/* Total QTYs row */}
               <tr className="bg-amber-50">
-                <td colSpan={5} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-amber-800 sticky left-0 bg-amber-50 z-10">
+                <td colSpan={4} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-amber-800 sticky left-0 bg-amber-50 z-10">
                   Total QTYs
                 </td>
                 <td className="border border-gray-200 px-3 py-2 bg-blue-100"></td>
@@ -500,7 +408,7 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
 
               {/* Product Total row */}
               <tr className="bg-amber-100">
-                <td colSpan={5} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-amber-900 sticky left-0 bg-amber-100 z-10">
+                <td colSpan={4} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-amber-900 sticky left-0 bg-amber-100 z-10">
                   Product Total
                 </td>
                 <td className="border border-gray-200 px-3 py-2 bg-blue-100"></td>
@@ -515,7 +423,7 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
               {/* Show Flat Quantity row */}
               {budget.show_flat_enabled && (
                 <tr className="bg-yellow-50">
-                  <td colSpan={5} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-yellow-800 sticky left-0 bg-yellow-50 z-10">
+                  <td colSpan={4} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-yellow-800 sticky left-0 bg-yellow-50 z-10">
                     Show Flat Qty
                   </td>
                   <td className="border border-gray-200 px-3 py-2 bg-blue-100"></td>
@@ -538,7 +446,7 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
               {/* Show Flat Total row */}
               {budget.show_flat_enabled && (
                 <tr className="bg-yellow-100">
-                  <td colSpan={5} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-yellow-900 sticky left-0 bg-yellow-100 z-10">
+                  <td colSpan={4} className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold text-yellow-900 sticky left-0 bg-yellow-100 z-10">
                     Show Flat Total
                   </td>
                   <td className="border border-gray-200 px-3 py-2 bg-blue-100"></td>
@@ -552,96 +460,84 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
               )}
             </thead>
 
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleRowDragEnd}
-            >
-              <SortableContext
-                items={apartmentTypes.map(a => a.id)}
-                strategy={verticalListSortingStrategy}
-              >
-                <tbody>
-                  {/* Apartment type rows */}
-                  {apartmentTypes.map((apt, idx) => (
-                    <SortableApartmentRow
-                      key={apt.id}
-                      apartmentType={apt}
-                      isEven={idx % 2 === 0}
-                    >
-                      <td className={`border border-gray-200 px-1 py-1 sticky left-8 z-10 ${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}`}>
-                        <input
-                          type="text"
-                          className="w-full text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
-                          value={apt.code}
-                          onChange={(e) => updateApartmentType(apt.id, { code: e.target.value })}
-                          placeholder="Code"
-                        />
-                      </td>
-                      <td className="border border-gray-200 px-1 py-1">
-                        <input
-                          type="text"
-                          className="w-full text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
-                          value={apt.name || ''}
-                          onChange={(e) => updateApartmentType(apt.id, { name: e.target.value })}
-                          placeholder="Type name"
-                        />
-                      </td>
-                      <td className="border border-gray-200 px-1 py-1">
-                        <input
-                          type="number"
-                          className="w-full text-right text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
-                          value={apt.quantity || ''}
-                          onChange={(e) => updateApartmentType(apt.id, { quantity: parseInt(e.target.value) || 0 })}
-                          min={0}
-                          placeholder="0"
-                        />
-                      </td>
-                      <td className="border border-gray-200 px-1 py-1">
-                        <input
-                          type="number"
-                          className="w-full text-right text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
-                          value={apt.furnished_quantity || ''}
-                          onChange={(e) => updateApartmentType(apt.id, { furnished_quantity: parseInt(e.target.value) || 0 })}
-                          min={0}
-                          placeholder="0"
-                        />
-                      </td>
-                      <td className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold bg-blue-50">
-                        {formatCurrency(getPricePerApartment(apt.id))}
-                      </td>
-                      {displayedTypologies.map(typ => (
-                        <td key={typ.id} className="border border-gray-200 px-1 py-1">
-                          <input
-                            type="number"
-                            className="w-full text-center text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
-                            value={getCellQuantity(apt.id, typ.id) || ''}
-                            onChange={(e) => handleCellChange(apt.id, typ.id, e.target.value)}
-                            min={0}
-                            placeholder="0"
-                          />
-                        </td>
-                      ))}
-                      <td className="border border-gray-200 px-2 py-1">
-                        <button
-                          onClick={() => {
-                            if (confirm('Delete this apartment type?')) {
-                              deleteApartmentType(apt.id);
-                            }
-                          }}
-                          className="text-red-500 hover:text-red-700 p-1"
-                          title="Delete row"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                            <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
-                          </svg>
-                        </button>
-                      </td>
-                    </SortableApartmentRow>
+            <tbody>
+              {/* Apartment type rows */}
+              {apartmentTypes.map((apt, idx) => (
+                <tr
+                  key={apt.id}
+                  className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}
+                >
+                  <td className={`border border-gray-200 px-1 py-1 sticky left-0 z-10 ${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}`}>
+                    <input
+                      type="text"
+                      className="w-full text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
+                      value={apt.code}
+                      onChange={(e) => updateApartmentType(apt.id, { code: e.target.value })}
+                      placeholder="Code"
+                    />
+                  </td>
+                  <td className="border border-gray-200 px-1 py-1">
+                    <input
+                      type="text"
+                      className="w-full text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
+                      value={apt.name || ''}
+                      onChange={(e) => updateApartmentType(apt.id, { name: e.target.value })}
+                      placeholder="Type name"
+                    />
+                  </td>
+                  <td className="border border-gray-200 px-1 py-1">
+                    <input
+                      type="number"
+                      className="w-full text-right text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
+                      value={apt.quantity || ''}
+                      onChange={(e) => updateApartmentType(apt.id, { quantity: parseInt(e.target.value) || 0 })}
+                      min={0}
+                      placeholder="0"
+                    />
+                  </td>
+                  <td className="border border-gray-200 px-1 py-1">
+                    <input
+                      type="number"
+                      className="w-full text-right text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
+                      value={apt.furnished_quantity || ''}
+                      onChange={(e) => updateApartmentType(apt.id, { furnished_quantity: parseInt(e.target.value) || 0 })}
+                      min={0}
+                      placeholder="0"
+                    />
+                  </td>
+                  <td className="border border-gray-200 px-3 py-2 text-right text-xs font-semibold bg-blue-50">
+                    {formatCurrency(getPricePerApartment(apt.id))}
+                  </td>
+                  {displayedTypologies.map(typ => (
+                    <td key={typ.id} className="border border-gray-200 px-1 py-1">
+                      <input
+                        type="number"
+                        className="w-full text-center text-xs border border-gray-200 rounded p-1.5 focus:ring-1 focus:ring-blue-400 focus:border-blue-400"
+                        value={getCellQuantity(apt.id, typ.id) || ''}
+                        onChange={(e) => handleCellChange(apt.id, typ.id, e.target.value)}
+                        min={0}
+                        placeholder="0"
+                      />
+                    </td>
                   ))}
-                </tbody>
-              </SortableContext>
-            </DndContext>
+                  <td className="border border-gray-200 px-2 py-1">
+                    <button
+                      onClick={() => {
+                        if (confirm('Delete this apartment type?')) {
+                          deleteApartmentType(apt.id);
+                        }
+                      }}
+                      className="text-red-500 hover:text-red-700 p-1"
+                      title="Delete row"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                        <path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" />
+                      </svg>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>
 
@@ -710,7 +606,7 @@ export function LivingBudgetBuilder({ budgetId, projectId, projectName }: Props)
                         >
                           <div>
                             <span className="font-medium">{typology.name}</span>
-                            <span className="text-gray-500 text-sm ml-2">({typology.category})</span>
+                            <span className="text-gray-500 text-sm ml-2">({getDisplayCategory(typology.category)})</span>
                           </div>
                           <span className="text-gray-500 text-sm">£{typology.default_unit_price}</span>
                         </button>

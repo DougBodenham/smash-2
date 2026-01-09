@@ -24,6 +24,7 @@ import {
   useUpdateProject,
   useUpdateJob,
   useCreateJob,
+  useProjectQuotes,
   type ProjectWithDetails,
 } from '@/hooks/useProjects';
 import {
@@ -114,28 +115,6 @@ const TABS: Tab[] = [
   { id: 'delivery', label: 'Delivery', disabled: true },
   { id: 'invoicing', label: 'Invoicing', disabled: true },
 ];
-
-// Mock quote data for the Quotes tab
-interface QuoteVersion {
-  id: string;
-  version: number;
-  jobNumber: string;
-  status: 'draft' | 'issued' | 'accepted';
-  lastEdited: string;
-  issuedDate?: string;
-}
-
-// Generate mock quotes for a project
-const generateMockQuotes = (project: Project): QuoteVersion[] => {
-  return project.jobs.map((job, index) => ({
-    id: `quote-${job.id}`,
-    version: Math.floor(Math.random() * 3) + 1,
-    jobNumber: job.jobNumber,
-    status: index === 0 ? 'draft' : index === 1 ? 'issued' : 'accepted',
-    lastEdited: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
-    issuedDate: index > 0 ? new Date(Date.now() - Math.random() * 14 * 24 * 60 * 60 * 1000).toISOString() : undefined,
-  }));
-};
 
 // Editable Date Component
 function EditableDate({
@@ -378,17 +357,29 @@ function OverviewTab({
 
 // Quotes Tab Content
 function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMasterSchedule: boolean }) {
-  const quotes = useMemo(() => generateMockQuotes(project), [project]);
-  const masterQuote = quotes[0];
+  const { quotes, loading } = useProjectQuotes(project.id);
 
-  const statusColors = {
-    draft: { bg: '#f3f4f6', color: '#6b7280' },
-    issued: { bg: '#dbeafe', color: '#1d4ed8' },
-    accepted: { bg: '#dcfce7', color: '#166534' },
+  // Separate project-level quotes (from Living Budget) and job-level quotes
+  const projectLevelQuotes = quotes.filter(q => q.livingBudgetId && !q.jobId);
+  const jobLevelQuotes = quotes.filter(q => q.jobId);
+
+  const statusColors: Record<string, { bg: string; color: string }> = {
+    Draft: { bg: '#f3f4f6', color: '#6b7280' },
+    Issued: { bg: '#dbeafe', color: '#1d4ed8' },
+    Accepted: { bg: '#dcfce7', color: '#166534' },
+    Declined: { bg: '#fef2f2', color: '#dc2626' },
   };
 
-  // If no master schedule exists, show prompt
-  if (!hasMasterSchedule) {
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-gray-500">Loading quotes...</div>
+      </div>
+    );
+  }
+
+  // If no quotes exist, show prompt
+  if (quotes.length === 0 && !hasMasterSchedule) {
     return (
       <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
         <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
@@ -396,128 +387,133 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
         </div>
-        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Master Schedule Yet</h3>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Quotes Yet</h3>
         <p className="text-sm text-gray-500 mb-6 max-w-md mx-auto">
-          Create a master schedule to start building your quote. This will combine all jobs in this project into a single proposal.
+          Create a Living Budget to generate a Master Schedule quote, or create quotes for individual jobs.
         </p>
-        <Link
-          href={`/quote/${project.id}`}
-          className="inline-flex items-center px-5 py-2.5 text-sm font-medium rounded-lg transition-colors"
-          style={{ backgroundColor: '#285742', color: '#ffffff' }}
-          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
-          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
-          </svg>
-          Create Master Schedule
-        </Link>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      {/* Master Schedule Card */}
-      <div className="bg-white rounded-lg border border-gray-200 p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-lg font-semibold" style={{ color: '#100c08' }}>
-              Master Schedule
-            </h3>
-            <p className="text-sm text-gray-500 mt-1">
-              Combined quote for all jobs in this project
-            </p>
-          </div>
-          <Link
-            href={`/quote/${project.id}`}
-            className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
-            style={{ backgroundColor: '#285742', color: '#ffffff' }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1e4433')}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#285742')}
-          >
-            Edit Master Schedule
-          </Link>
-        </div>
-        <div className="flex items-center gap-6 text-sm">
-          <div>
-            <span className="text-gray-500">Version:</span>
-            <span className="ml-2 font-medium" style={{ color: '#100c08' }}>v{masterQuote?.version || 1}</span>
-          </div>
-          <div>
-            <span className="text-gray-500">Last edited:</span>
-            <span className="ml-2 font-medium" style={{ color: '#100c08' }}>
-              {formatDate(masterQuote?.lastEdited)}
-            </span>
-          </div>
-          <div>
-            <span className="text-gray-500">Total value:</span>
-            <span className="ml-2 font-semibold" style={{ color: '#285742' }}>
-              {formatCurrency(project.totalValue)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Issued Quotes by Job */}
-      <div>
-        <h3 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
-          Issued Quotes
-        </h3>
-        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-          {/* Table Header */}
-          <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
-            <div className="col-span-2">Job #</div>
-            <div className="col-span-3">Version</div>
-            <div className="col-span-2">Status</div>
-            <div className="col-span-3">Issued Date</div>
-            <div className="col-span-2 text-right">Actions</div>
-          </div>
-
-          {/* Table Body */}
-          {quotes.map((quote) => (
-            <div
-              key={quote.id}
-              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center"
-            >
-              <div className="col-span-2">
-                <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
-                  {quote.jobNumber}
-                </span>
-              </div>
-              <div className="col-span-3 text-sm text-gray-700">
-                Version {quote.version}
-              </div>
-              <div className="col-span-2">
-                <span
-                  className="text-xs px-2 py-1 rounded-full font-medium capitalize"
-                  style={{
-                    backgroundColor: statusColors[quote.status].bg,
-                    color: statusColors[quote.status].color,
-                  }}
-                >
-                  {quote.status}
-                </span>
-              </div>
-              <div className="col-span-3 text-sm text-gray-500">
-                {quote.issuedDate ? formatDate(quote.issuedDate) : '—'}
-              </div>
-              <div className="col-span-2 text-right">
-                {quote.status === 'draft' && (
-                  <button
-                    className="text-xs px-3 py-1 rounded font-medium transition-colors"
-                    style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
-                    onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.2)')}
-                    onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(40, 87, 66, 0.1)')}
-                  >
-                    Issue Quote
-                  </button>
-                )}
-              </div>
+      {/* Project-Level Quotes (from Living Budget) */}
+      {projectLevelQuotes.length > 0 && (
+        <div>
+          <h3 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
+            Master Schedule Quotes
+          </h3>
+          <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+            {/* Table Header */}
+            <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+              <div className="col-span-3">Reference</div>
+              <div className="col-span-2">Version</div>
+              <div className="col-span-2">Status</div>
+              <div className="col-span-2">Value</div>
+              <div className="col-span-3 text-right">Actions</div>
             </div>
-          ))}
+
+            {/* Table Body */}
+            {projectLevelQuotes.map((quote) => (
+              <div
+                key={quote.id}
+                className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center"
+              >
+                <div className="col-span-3">
+                  <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
+                    {quote.quoteReference}
+                  </span>
+                </div>
+                <div className="col-span-2 text-sm text-gray-700">
+                  v{quote.version}
+                </div>
+                <div className="col-span-2">
+                  <span
+                    className="text-xs px-2 py-1 rounded-full font-medium"
+                    style={{
+                      backgroundColor: statusColors[quote.status]?.bg || '#f3f4f6',
+                      color: statusColors[quote.status]?.color || '#6b7280',
+                    }}
+                  >
+                    {quote.status}
+                  </span>
+                </div>
+                <div className="col-span-2 text-sm font-medium" style={{ color: '#285742' }}>
+                  {formatCurrency(quote.value)}
+                </div>
+                <div className="col-span-3 text-right space-x-2">
+                  <Link
+                    href={`/quote/${quote.id}`}
+                    className="text-xs px-3 py-1 rounded font-medium transition-colors inline-block"
+                    style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
+                  >
+                    View Quote
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Job-Level Quotes */}
+      {jobLevelQuotes.length > 0 && (
+        <div>
+          <h3 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
+            Job Quotes
+          </h3>
+          <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+            {/* Table Header */}
+            <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+              <div className="col-span-3">Reference</div>
+              <div className="col-span-2">Version</div>
+              <div className="col-span-2">Status</div>
+              <div className="col-span-2">Value</div>
+              <div className="col-span-3 text-right">Actions</div>
+            </div>
+
+            {/* Table Body */}
+            {jobLevelQuotes.map((quote) => (
+              <div
+                key={quote.id}
+                className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center"
+              >
+                <div className="col-span-3">
+                  <span className="text-sm font-mono px-2 py-1 rounded" style={{ backgroundColor: '#f3f4f6', color: '#374151' }}>
+                    {quote.quoteReference}
+                  </span>
+                </div>
+                <div className="col-span-2 text-sm text-gray-700">
+                  v{quote.version}
+                </div>
+                <div className="col-span-2">
+                  <span
+                    className="text-xs px-2 py-1 rounded-full font-medium"
+                    style={{
+                      backgroundColor: statusColors[quote.status]?.bg || '#f3f4f6',
+                      color: statusColors[quote.status]?.color || '#6b7280',
+                    }}
+                  >
+                    {quote.status}
+                  </span>
+                </div>
+                <div className="col-span-2 text-sm font-medium" style={{ color: '#285742' }}>
+                  {formatCurrency(quote.value)}
+                </div>
+                <div className="col-span-3 text-right space-x-2">
+                  <Link
+                    href={`/quote/${quote.id}`}
+                    className="text-xs px-3 py-1 rounded font-medium transition-colors inline-block"
+                    style={{ color: '#285742', backgroundColor: 'rgba(40, 87, 66, 0.1)' }}
+                  >
+                    View Quote
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

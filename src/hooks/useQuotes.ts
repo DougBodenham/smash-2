@@ -122,8 +122,8 @@ export function useSuppliers() {
 // QUOTE FOR JOB HOOK
 // ===========================================
 
-// Get or create quote for a job
-export function useQuoteForJob(jobId: string | null) {
+// Get or create quote for a job OR load directly by quoteId
+export function useQuoteForJob(jobId: string | null, quoteId?: string | null) {
   const [quote, setQuote] = useState<QuoteHeader | null>(null);
   const [lineItems, setLineItems] = useState<QuoteLineItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,10 +131,108 @@ export function useQuoteForJob(jobId: string | null) {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   const fetchQuote = useCallback(async () => {
-    console.log('[useQuoteForJob] fetchQuote called with jobId:', jobId);
+    console.log('[useQuoteForJob] fetchQuote called with jobId:', jobId, 'quoteId:', quoteId);
 
+    // If we have a direct quoteId, load that quote directly
+    if (quoteId) {
+      console.log('[useQuoteForJob] Loading quote directly by ID:', quoteId);
+      setLoading(true);
+      setError(null);
+
+      try {
+        const { data: quoteData, error: quoteError } = await supabase
+          .from('quotes')
+          .select('*')
+          .eq('id', quoteId)
+          .single();
+
+        if (quoteError) {
+          console.error('[useQuoteForJob] Error loading quote by ID:', quoteError);
+          throw quoteError;
+        }
+
+        if (quoteData) {
+          const transformed: QuoteHeader = {
+            id: quoteData.id,
+            jobId: quoteData.job_id,
+            quoteReference: quoteData.quote_reference,
+            version: quoteData.version,
+            isCurrent: quoteData.is_current,
+            status: quoteData.status,
+            subsidiaryId: quoteData.subsidiary_id,
+            sellingCurrency: quoteData.selling_currency,
+            vatRate: quoteData.vat_rate,
+            invoiceAddress: quoteData.invoice_address,
+            deliveryAddress: quoteData.delivery_address,
+            tfpContact: quoteData.tfp_contact,
+            notes: quoteData.notes,
+            terms: quoteData.terms,
+            issuedAt: quoteData.issued_at,
+            createdAt: quoteData.created_at,
+          };
+
+          setQuote(transformed);
+
+          // Fetch line items for this quote
+          console.log('[useQuoteForJob] Fetching line items for quote_id:', quoteData.id);
+          const { data: lineItemsData, error: lineItemsError } = await supabase
+            .from('line_items')
+            .select('*')
+            .eq('quote_id', quoteData.id)
+            .order('sort_order');
+
+          if (lineItemsError) throw lineItemsError;
+
+          const transformedItems: QuoteLineItem[] = (lineItemsData || []).map(li => ({
+            id: li.id,
+            quoteId: li.quote_id,
+            rowType: li.row_type,
+            jobNumber: li.job_number,
+            description: li.description,
+            productCode: li.product_code,
+            vendorId: li.vendor_id,
+            category: li.category,
+            quantity: li.quantity,
+            listPrice: li.list_price,
+            discountPercent: li.discount_percent,
+            netPrice: li.net_price,
+            purchasingCurrency: li.purchasing_currency,
+            exchangeRate: li.exchange_rate,
+            netCost: li.net_cost,
+            supplierDeliveryCost: li.supplier_delivery_cost,
+            supplierDeliveryCostGbp: li.supplier_delivery_cost_gbp,
+            marginPercent: li.margin_percent,
+            unitPrice: li.unit_price,
+            marginValue: li.margin_value,
+            gpaPercent: li.gpa_percent,
+            gpaValue: li.gpa_value,
+            totalProfit: li.total_profit,
+            revisedMarginPercent: li.revised_margin_percent,
+            opsAdminPercent: li.ops_admin_percent,
+            opsAdminValue: li.ops_admin_value,
+            lineTotal: li.line_total,
+            productImageUrl: li.product_image_url,
+            fabricImageUrl: li.fabric_image_url,
+            opsComplete: li.ops_complete,
+            poReference: li.po_reference,
+            sortOrder: li.sort_order,
+          }));
+
+          console.log('[useQuoteForJob] Loaded quote by ID with', transformedItems.length, 'line items');
+          setLineItems(transformedItems);
+        }
+      } catch (err) {
+        console.error('[useQuoteForJob] Error fetching quote by ID:', err);
+        setError(err instanceof Error ? err.message : 'Failed to fetch quote');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // Fall back to loading by jobId
     if (!jobId) {
-      console.log('[useQuoteForJob] No jobId, clearing state');
+      console.log('[useQuoteForJob] No jobId or quoteId, clearing state');
       setQuote(null);
       setLineItems([]);
       setLoading(false);
@@ -259,7 +357,7 @@ export function useQuoteForJob(jobId: string | null) {
     } finally {
       setLoading(false);
     }
-  }, [jobId]);
+  }, [jobId, quoteId]);
 
   useEffect(() => {
     fetchQuote();

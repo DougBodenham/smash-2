@@ -885,6 +885,8 @@ export interface QuoteWithDetails {
   issuedAt?: string;
   createdAt: string;
   lineItemCount: number;
+  livingBudgetId?: string;
+  jobId?: string;
 }
 
 // Fetch quotes for a job
@@ -966,6 +968,92 @@ export function useQuotes(jobId: string) {
       setLoading(false);
     }
   }, [jobId]);
+
+  useEffect(() => {
+    fetchQuotes();
+  }, [fetchQuotes]);
+
+  return { quotes, loading, error, refetch: fetchQuotes };
+}
+
+// Fetch all quotes for a project (including project-level quotes with no job_id)
+export function useProjectQuotes(projectId: string) {
+  const [quotes, setQuotes] = useState<QuoteWithDetails[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchQuotes = useCallback(async () => {
+    if (!projectId) {
+      setQuotes([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Fetch quotes with project_id (includes project-level quotes)
+      const { data: quotesData, error: quotesError } = await supabase
+        .from('quotes')
+        .select('*')
+        .eq('project_id', projectId)
+        .order('created_at', { ascending: false });
+
+      if (quotesError) throw quotesError;
+
+      // Get line item counts for each quote
+      const quoteIds = (quotesData || []).map(q => q.id);
+      let lineItemCounts: Record<string, number> = {};
+      let quoteValues: Record<string, number> = {};
+
+      if (quoteIds.length > 0) {
+        const { data: lineItemsData } = await supabase
+          .from('line_items')
+          .select('quote_id')
+          .in('quote_id', quoteIds);
+
+        (lineItemsData || []).forEach(li => {
+          if (li.quote_id) {
+            lineItemCounts[li.quote_id] = (lineItemCounts[li.quote_id] || 0) + 1;
+          }
+        });
+
+        // Get quote values
+        const { data: lineItemValues } = await supabase
+          .from('line_items')
+          .select('quote_id, line_total')
+          .in('quote_id', quoteIds);
+
+        (lineItemValues || []).forEach(li => {
+          if (li.quote_id) {
+            quoteValues[li.quote_id] = (quoteValues[li.quote_id] || 0) + (li.line_total || 0);
+          }
+        });
+      }
+
+      const transformed: QuoteWithDetails[] = (quotesData || []).map(q => ({
+        id: q.id,
+        quoteReference: q.quote_reference,
+        version: q.version,
+        isCurrent: q.is_current,
+        status: q.status as 'Draft' | 'Issued' | 'Accepted' | 'Declined',
+        value: quoteValues[q.id] || 0,
+        issuedAt: q.issued_at || undefined,
+        createdAt: q.created_at,
+        lineItemCount: lineItemCounts[q.id] || 0,
+        livingBudgetId: q.living_budget_id,
+        jobId: q.job_id,
+      }));
+
+      setQuotes(transformed);
+    } catch (err) {
+      console.error('Error fetching project quotes:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch quotes');
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
 
   useEffect(() => {
     fetchQuotes();

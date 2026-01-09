@@ -29,6 +29,9 @@ export function useLivingBudget(budgetId: string | null) {
   // Budget-specific typologies (which columns are shown in this budget)
   const [budgetTypologies, setBudgetTypologies] = useState<string[]>([]);
 
+  // Linked quote ID (if this budget has been synced to a quote)
+  const [linkedQuoteId, setLinkedQuoteId] = useState<string | null>(null);
+
   const loadBudget = useCallback(async () => {
     if (!budgetId) {
       console.log('[useLivingBudget] No budgetId provided, skipping load');
@@ -168,6 +171,16 @@ export function useLivingBudget(budgetId: string | null) {
       });
       Object.keys(priceMap).forEach(id => typologyIdsInBudget.add(id));
 
+      // Check for linked quote
+      console.log('[useLivingBudget] Checking for linked quote...');
+      const { data: linkedQuote } = await db
+        .from('quotes')
+        .select('id')
+        .eq('living_budget_id', budgetId)
+        .maybeSingle();
+
+      console.log('[useLivingBudget] Linked quote:', linkedQuote?.id || 'none');
+
       console.log('[useLivingBudget] All queries successful, setting state');
       setBudget(budgetData);
       setApartmentTypes(apartmentData || []);
@@ -176,6 +189,7 @@ export function useLivingBudget(budgetId: string | null) {
       setShowFlatItems(showFlatData || []);
       setBudgetPrices(priceMap);
       setBudgetTypologies(Array.from(typologyIdsInBudget));
+      setLinkedQuoteId(linkedQuote?.id || null);
     } catch (err) {
       console.error('[useLivingBudget] Error loading living budget:', err);
       // Log full error object for debugging
@@ -671,6 +685,321 @@ export function useLivingBudget(budgetId: string | null) {
     }
   }, [typologies.length]);
 
+  // Generate a new quote from the budget
+  const generateQuoteFromBudget = useCallback(async () => {
+    if (!budgetId || !budget) {
+      console.error('[useLivingBudget] Cannot generate quote: no budget loaded');
+      return null;
+    }
+
+    console.log('[generateQuoteFromBudget] Starting with:', {
+      budgetId,
+      budgetName: budget?.name,
+      typologiesCount: typologies?.length,
+      apartmentTypesCount: apartmentTypes?.length,
+      itemsCount: items?.length,
+      showFlatItemsCount: showFlatItems?.length,
+    });
+
+    if (!typologies?.length) {
+      console.error('[generateQuoteFromBudget] No typologies loaded');
+      throw new Error('Budget data not loaded yet');
+    }
+
+    try {
+      // Load budget prices
+      const { data: budgetPricesData } = await db
+        .from('living_budget_prices')
+        .select('*')
+        .eq('living_budget_id', budgetId);
+
+      // Create price lookup
+      const priceMap: Record<string, number> = {};
+      (budgetPricesData || []).forEach((p: { typology_id: string; unit_price: number }) => {
+        priceMap[p.typology_id] = p.unit_price;
+      });
+
+      const getPrice = (typologyId: string) => {
+        if (priceMap[typologyId] !== undefined) return priceMap[typologyId];
+        const typology = typologies.find(t => t.id === typologyId);
+        return typology?.default_unit_price || 0;
+      };
+
+      // Create new quote at project level (no job_id - this is a Master Schedule)
+      const { data: newQuote, error: quoteError } = await db
+        .from('quotes')
+        .insert({
+          project_id: budget.project_id,
+          living_budget_id: budgetId,
+          quote_reference: `MS-${Date.now()}`,
+          version: 1,
+          is_current: true,
+          status: 'draft',
+          selling_currency: budget.currency || 'GBP',
+        })
+        .select()
+        .single();
+
+      if (quoteError || !newQuote) {
+        console.error('[useLivingBudget] Error creating quote:', quoteError);
+        throw quoteError;
+      }
+
+      console.log('[useLivingBudget] Quote created:', newQuote.id);
+
+      const lineItems: Record<string, unknown>[] = [];
+      let sortOrder = 0;
+
+      // Add Show Flat heading
+      lineItems.push({
+        quote_id: newQuote.id,
+        row_type: 'heading',
+        description: 'Show Flat Items',
+        sort_order: sortOrder++,
+      });
+
+      // Add Show Flat items
+      typologies.forEach(typology => {
+        const showFlatItem = showFlatItems.find(sf => sf.typology_id === typology.id);
+        const qty = showFlatItem?.quantity || 0;
+
+        if (qty > 0) {
+          const unitPrice = getPrice(typology.id);
+          console.log('[generateQuoteFromBudget] Creating Show Flat line item:', typology.name, 'category:', typology.category);
+          lineItems.push({
+            quote_id: newQuote.id,
+            row_type: 'item',
+            description: typology.name,
+            category: typology.category,
+            quantity: qty,
+            unit_price: unitPrice,
+            line_total: qty * unitPrice,
+            typology_id: typology.id,
+            is_show_flat: true,
+            sort_order: sortOrder++,
+          });
+        }
+      });
+
+      // Add Apartments heading
+      lineItems.push({
+        quote_id: newQuote.id,
+        row_type: 'heading',
+        description: 'Apartment Units',
+        sort_order: sortOrder++,
+      });
+
+      // Add Apartment items (total quantities across all apt types)
+      typologies.forEach(typology => {
+        let totalQty = 0;
+
+        apartmentTypes.forEach(apt => {
+          const budgetItem = items.find(
+            bi => bi.apartment_type_id === apt.id && bi.typology_id === typology.id
+          );
+          const qtyPerUnit = budgetItem?.quantity_per_unit || 0;
+          const totalUnits = (apt.quantity || 0) + (apt.furnished_quantity || 0);
+          totalQty += qtyPerUnit * totalUnits;
+        });
+
+        if (totalQty > 0) {
+          const unitPrice = getPrice(typology.id);
+          console.log('[generateQuoteFromBudget] Creating Apartment line item:', typology.name, 'category:', typology.category);
+          lineItems.push({
+            quote_id: newQuote.id,
+            row_type: 'item',
+            description: typology.name,
+            category: typology.category,
+            quantity: totalQty,
+            unit_price: unitPrice,
+            line_total: totalQty * unitPrice,
+            typology_id: typology.id,
+            is_show_flat: false,
+            sort_order: sortOrder++,
+          });
+        }
+      });
+
+      // Insert all line items
+      console.log('[generateQuoteFromBudget] Line items to create:', lineItems.length, lineItems);
+
+      if (lineItems.length > 0) {
+        const { error: lineItemsError } = await db
+          .from('line_items')
+          .insert(lineItems);
+
+        if (lineItemsError) {
+          console.error('[useLivingBudget] Error inserting line items:', lineItemsError);
+          throw lineItemsError;
+        }
+      }
+
+      console.log('[useLivingBudget] Quote generation complete with', lineItems.length, 'line items');
+
+      setLinkedQuoteId(newQuote.id);
+      return newQuote;
+    } catch (err) {
+      console.error('[useLivingBudget] Error generating quote:', err);
+      throw err;
+    }
+  }, [budgetId, budget, typologies, apartmentTypes, items, showFlatItems]);
+
+  // Sync an existing linked quote with current budget data
+  const syncQuoteFromBudget = useCallback(async () => {
+    if (!budgetId || !linkedQuoteId) {
+      console.error('[useLivingBudget] Cannot sync: no budget or linked quote');
+      return null;
+    }
+
+    console.log('[useLivingBudget] Syncing quote from budget...');
+
+    try {
+      // Load budget prices
+      const { data: budgetPricesData } = await db
+        .from('living_budget_prices')
+        .select('*')
+        .eq('living_budget_id', budgetId);
+
+      const priceMap: Record<string, number> = {};
+      (budgetPricesData || []).forEach((p: { typology_id: string; unit_price: number }) => {
+        priceMap[p.typology_id] = p.unit_price;
+      });
+
+      const getPrice = (typologyId: string) => {
+        if (priceMap[typologyId] !== undefined) return priceMap[typologyId];
+        const typology = typologies.find(t => t.id === typologyId);
+        return typology?.default_unit_price || 0;
+      };
+
+      // Get existing line items (only items, not headings)
+      const { data: existingItems } = await db
+        .from('line_items')
+        .select('*')
+        .eq('quote_id', linkedQuoteId)
+        .eq('row_type', 'item');
+
+      // Get max sort order for new items
+      const { data: allItems } = await db
+        .from('line_items')
+        .select('sort_order')
+        .eq('quote_id', linkedQuoteId)
+        .order('sort_order', { ascending: false })
+        .limit(1);
+
+      let maxSortOrder = allItems?.[0]?.sort_order || 0;
+
+      // Update Show Flat items
+      for (const typology of typologies) {
+        const showFlatItem = showFlatItems.find(sf => sf.typology_id === typology.id);
+        const qty = showFlatItem?.quantity || 0;
+        const unitPrice = getPrice(typology.id);
+
+        const existingItem = existingItems?.find(
+          (item: { typology_id: string; is_show_flat: boolean }) =>
+            item.typology_id === typology.id && item.is_show_flat === true
+        );
+
+        if (qty > 0) {
+          if (existingItem) {
+            // Update existing
+            await db
+              .from('line_items')
+              .update({
+                quantity: qty,
+                unit_price: unitPrice,
+                line_total: qty * unitPrice,
+              })
+              .eq('id', existingItem.id);
+          } else {
+            // Create new item
+            await db.from('line_items').insert({
+              quote_id: linkedQuoteId,
+              row_type: 'item',
+              description: typology.name,
+              category: typology.category,
+              quantity: qty,
+              unit_price: unitPrice,
+              line_total: qty * unitPrice,
+              typology_id: typology.id,
+              is_show_flat: true,
+              sort_order: ++maxSortOrder,
+            });
+          }
+        } else if (existingItem) {
+          // Remove if qty is 0
+          await db.from('line_items').delete().eq('id', existingItem.id);
+        }
+      }
+
+      // Update Apartment items
+      for (const typology of typologies) {
+        let totalQty = 0;
+
+        apartmentTypes.forEach(apt => {
+          const budgetItem = items.find(
+            bi => bi.apartment_type_id === apt.id && bi.typology_id === typology.id
+          );
+          const qtyPerUnit = budgetItem?.quantity_per_unit || 0;
+          const totalUnits = (apt.quantity || 0) + (apt.furnished_quantity || 0);
+          totalQty += qtyPerUnit * totalUnits;
+        });
+
+        const unitPrice = getPrice(typology.id);
+        const existingItem = existingItems?.find(
+          (item: { typology_id: string; is_show_flat: boolean }) =>
+            item.typology_id === typology.id && item.is_show_flat === false
+        );
+
+        if (totalQty > 0) {
+          if (existingItem) {
+            await db
+              .from('line_items')
+              .update({
+                quantity: totalQty,
+                unit_price: unitPrice,
+                line_total: totalQty * unitPrice,
+              })
+              .eq('id', existingItem.id);
+          } else {
+            await db.from('line_items').insert({
+              quote_id: linkedQuoteId,
+              row_type: 'item',
+              description: typology.name,
+              category: typology.category,
+              quantity: totalQty,
+              unit_price: unitPrice,
+              line_total: totalQty * unitPrice,
+              typology_id: typology.id,
+              is_show_flat: false,
+              sort_order: ++maxSortOrder,
+            });
+          }
+        } else if (existingItem) {
+          await db.from('line_items').delete().eq('id', existingItem.id);
+        }
+      }
+
+      // Recalculate quote total from line items
+      const { data: updatedItems } = await db
+        .from('line_items')
+        .select('line_total')
+        .eq('quote_id', linkedQuoteId)
+        .eq('row_type', 'item');
+
+      const totalValue = updatedItems?.reduce(
+        (sum: number, item: { line_total: number }) => sum + (item.line_total || 0),
+        0
+      ) || 0;
+
+      console.log('[useLivingBudget] Quote sync complete. Total:', totalValue);
+
+      return { id: linkedQuoteId };
+    } catch (err) {
+      console.error('[useLivingBudget] Error syncing quote:', err);
+      throw err;
+    }
+  }, [budgetId, linkedQuoteId, typologies, apartmentTypes, items, showFlatItems]);
+
   return {
     budget,
     apartmentTypes,
@@ -697,6 +1026,10 @@ export function useLivingBudget(budgetId: string | null) {
     removeTypologyFromBudget,
     createCustomTypology,
     reorderBudgetTypologies,
+    // Quote sync
+    linkedQuoteId,
+    generateQuoteFromBudget,
+    syncQuoteFromBudget,
   };
 }
 
