@@ -23,6 +23,12 @@ export function useLivingBudget(budgetId: string | null) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Budget-specific prices (overrides default typology prices)
+  const [budgetPrices, setBudgetPrices] = useState<Record<string, number>>({});
+
+  // Budget-specific typologies (which columns are shown in this budget)
+  const [budgetTypologies, setBudgetTypologies] = useState<string[]>([]);
+
   const loadBudget = useCallback(async () => {
     if (!budgetId) {
       console.log('[useLivingBudget] No budgetId provided, skipping load');
@@ -128,12 +134,48 @@ export function useLivingBudget(budgetId: string | null) {
       }
       console.log('[useLivingBudget] Show flat items loaded:', showFlatData?.length || 0, 'records');
 
+      // Load budget-specific prices
+      console.log('[useLivingBudget] Querying living_budget_prices table...');
+      const { data: pricesData, error: pricesError } = await db
+        .from('living_budget_prices')
+        .select('*')
+        .eq('living_budget_id', budgetId);
+
+      if (pricesError) {
+        console.error('[useLivingBudget] living_budget_prices query error:', {
+          message: pricesError.message,
+          code: pricesError.code,
+          details: pricesError.details,
+          hint: pricesError.hint,
+        });
+        // Don't throw - prices table might not exist yet, continue with defaults
+      }
+      console.log('[useLivingBudget] Budget prices loaded:', pricesData?.length || 0, 'records');
+
+      // Build price map from budget-specific prices
+      const priceMap: Record<string, number> = {};
+      (pricesData || []).forEach((p: { typology_id: string; unit_price: number }) => {
+        priceMap[p.typology_id] = p.unit_price;
+      });
+
+      // Determine which typologies are in this budget (have items or prices)
+      const typologyIdsInBudget = new Set<string>();
+      (itemsData || []).forEach((item: LivingBudgetItem) => {
+        typologyIdsInBudget.add(item.typology_id);
+      });
+      (showFlatData || []).forEach((item: ShowFlatItem) => {
+        typologyIdsInBudget.add(item.typology_id);
+      });
+      Object.keys(priceMap).forEach(id => typologyIdsInBudget.add(id));
+
       console.log('[useLivingBudget] All queries successful, setting state');
       setBudget(budgetData);
       setApartmentTypes(apartmentData || []);
       setTypologies(typologyData || []);
       setItems(itemsData || []);
       setShowFlatItems(showFlatData || []);
+      setBudgetPrices(priceMap);
+      setBudgetTypologies(Array.from(typologyIdsInBudget));
     } catch (err) {
       console.error('[useLivingBudget] Error loading living budget:', err);
       // Log full error object for debugging
@@ -169,6 +211,26 @@ export function useLivingBudget(budgetId: string | null) {
       quantity,
     });
 
+    // Optimistic update - update local state immediately for responsive UI
+    setItems(prev => {
+      const existingIdx = prev.findIndex(i =>
+        i.apartment_type_id === apartmentTypeId && i.typology_id === typologyId
+      );
+      if (existingIdx >= 0) {
+        const updated = [...prev];
+        updated[existingIdx] = { ...updated[existingIdx], quantity_per_unit: quantity };
+        return updated;
+      }
+      // Add new item optimistically
+      return [...prev, {
+        id: `temp-${apartmentTypeId}-${typologyId}`,
+        living_budget_id: budgetId,
+        apartment_type_id: apartmentTypeId,
+        typology_id: typologyId,
+        quantity_per_unit: quantity,
+      } as LivingBudgetItem];
+    });
+
     try {
       const { data, error } = await db
         .from('living_budget_items')
@@ -190,11 +252,16 @@ export function useLivingBudget(budgetId: string | null) {
           details: error.details,
           hint: error.hint,
         });
+        // Revert optimistic update on error
+        setItems(prev => prev.filter(i =>
+          !(i.apartment_type_id === apartmentTypeId && i.typology_id === typologyId && i.id.startsWith('temp-'))
+        ));
         throw error;
       }
 
       console.log('[useLivingBudget] Cell updated successfully:', data);
 
+      // Update with real data from server (replace temp item with real one)
       if (data) {
         setItems(prev => {
           const existingIdx = prev.findIndex(i =>
@@ -227,6 +294,22 @@ export function useLivingBudget(budgetId: string | null) {
       budgetId,
       typologyId,
       quantity,
+    });
+
+    // Optimistic update
+    setShowFlatItems(prev => {
+      const existingIdx = prev.findIndex(i => i.typology_id === typologyId);
+      if (existingIdx >= 0) {
+        const updated = [...prev];
+        updated[existingIdx] = { ...updated[existingIdx], quantity };
+        return updated;
+      }
+      return [...prev, {
+        id: `temp-${typologyId}`,
+        living_budget_id: budgetId,
+        typology_id: typologyId,
+        quantity,
+      } as ShowFlatItem];
     });
 
     try {
@@ -311,21 +394,30 @@ export function useLivingBudget(budgetId: string | null) {
     id: string,
     updates: Partial<ApartmentType>
   ) => {
+    // Store previous state for rollback
+    const previousTypes = apartmentTypes;
+
+    // Optimistic update - update local state immediately for responsive UI
+    setApartmentTypes(prev =>
+      prev.map(a => a.id === id ? { ...a, ...updates } : a)
+    );
+
     try {
       const { error } = await db
         .from('apartment_types')
         .update(updates)
         .eq('id', id);
 
-      if (error) throw error;
-
-      setApartmentTypes(prev =>
-        prev.map(a => a.id === id ? { ...a, ...updates } : a)
-      );
+      if (error) {
+        // Revert optimistic update on error
+        setApartmentTypes(previousTypes);
+        throw error;
+      }
     } catch (err) {
       console.error('Error updating apartment type:', err);
+      // State already reverted above
     }
-  }, []);
+  }, [apartmentTypes]);
 
   // Delete an apartment type
   const deleteApartmentType = useCallback(async (id: string) => {
@@ -365,6 +457,12 @@ export function useLivingBudget(budgetId: string | null) {
 
   // Reorder apartment types
   const reorderApartmentTypes = useCallback(async (reorderedTypes: ApartmentType[]) => {
+    // Optimistic update
+    setApartmentTypes(reorderedTypes.map((apt, index) => ({
+      ...apt,
+      sort_order: index,
+    })));
+
     try {
       // Update sort_order for each type
       const updates = reorderedTypes.map((apt, index) => ({
@@ -378,15 +476,200 @@ export function useLivingBudget(budgetId: string | null) {
           .update({ sort_order: update.sort_order })
           .eq('id', update.id);
       }
-
-      setApartmentTypes(reorderedTypes.map((apt, index) => ({
-        ...apt,
-        sort_order: index,
-      })));
     } catch (err) {
       console.error('Error reordering apartment types:', err);
     }
   }, []);
+
+  // Reorder budget typologies (column order)
+  const reorderBudgetTypologies = useCallback((reorderedIds: string[]) => {
+    console.log('[useLivingBudget] Reordering budget typologies:', reorderedIds);
+    setBudgetTypologies(reorderedIds);
+  }, []);
+
+  // Get unit price for a typology (budget override takes precedence)
+  const getUnitPrice = useCallback((typologyId: string): number => {
+    // Budget override takes precedence
+    if (budgetPrices[typologyId] !== undefined) {
+      return budgetPrices[typologyId];
+    }
+    // Fall back to default typology price
+    const typology = typologies.find(t => t.id === typologyId);
+    return typology?.default_unit_price || 0;
+  }, [budgetPrices, typologies]);
+
+  // Update unit price for a typology in this budget
+  const updateUnitPrice = useCallback(async (typologyId: string, price: number) => {
+    if (!budgetId) {
+      console.warn('[useLivingBudget] updateUnitPrice called without budgetId');
+      return;
+    }
+
+    console.log('[useLivingBudget] Updating unit price:', { budgetId, typologyId, price });
+
+    // Store previous price for rollback
+    const previousPrice = budgetPrices[typologyId];
+
+    // Optimistic update - update local state immediately for responsive UI
+    setBudgetPrices(prev => ({ ...prev, [typologyId]: price }));
+
+    try {
+      const { error } = await db
+        .from('living_budget_prices')
+        .upsert({
+          living_budget_id: budgetId,
+          typology_id: typologyId,
+          unit_price: price,
+        }, {
+          onConflict: 'living_budget_id,typology_id',
+        });
+
+      if (error) {
+        console.error('[useLivingBudget] Update unit price error:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        });
+        // Revert optimistic update on error
+        setBudgetPrices(prev => {
+          if (previousPrice !== undefined) {
+            return { ...prev, [typologyId]: previousPrice };
+          }
+          const newPrices = { ...prev };
+          delete newPrices[typologyId];
+          return newPrices;
+        });
+        return;
+      }
+
+      console.log('[useLivingBudget] Unit price updated successfully');
+    } catch (err) {
+      console.error('[useLivingBudget] Error updating unit price:', err);
+      // Revert optimistic update on error
+      setBudgetPrices(prev => {
+        if (previousPrice !== undefined) {
+          return { ...prev, [typologyId]: previousPrice };
+        }
+        const newPrices = { ...prev };
+        delete newPrices[typologyId];
+        return newPrices;
+      });
+    }
+  }, [budgetId, budgetPrices]);
+
+  // Add a typology to this budget (makes it visible in the grid)
+  const addTypologyToBudget = useCallback((typologyId: string) => {
+    console.log('[useLivingBudget] Adding typology to budget:', typologyId);
+    setBudgetTypologies(prev => {
+      if (prev.includes(typologyId)) return prev;
+      return [...prev, typologyId];
+    });
+  }, []);
+
+  // Remove a typology from this budget (deletes all related data)
+  const removeTypologyFromBudget = useCallback(async (typologyId: string) => {
+    if (!budgetId) {
+      console.warn('[useLivingBudget] removeTypologyFromBudget called without budgetId');
+      return;
+    }
+
+    console.log('[useLivingBudget] Removing typology from budget:', { budgetId, typologyId });
+
+    try {
+      // Delete all budget items for this typology
+      const { error: itemsError } = await db
+        .from('living_budget_items')
+        .delete()
+        .eq('living_budget_id', budgetId)
+        .eq('typology_id', typologyId);
+
+      if (itemsError) {
+        console.error('[useLivingBudget] Error deleting budget items:', itemsError);
+      }
+
+      // Delete show flat items for this typology
+      const { error: showFlatError } = await db
+        .from('show_flat_items')
+        .delete()
+        .eq('living_budget_id', budgetId)
+        .eq('typology_id', typologyId);
+
+      if (showFlatError) {
+        console.error('[useLivingBudget] Error deleting show flat items:', showFlatError);
+      }
+
+      // Delete price override
+      const { error: priceError } = await db
+        .from('living_budget_prices')
+        .delete()
+        .eq('living_budget_id', budgetId)
+        .eq('typology_id', typologyId);
+
+      if (priceError) {
+        console.error('[useLivingBudget] Error deleting price override:', priceError);
+      }
+
+      // Remove from local state
+      setBudgetTypologies(prev => prev.filter(id => id !== typologyId));
+      setItems(prev => prev.filter(item => item.typology_id !== typologyId));
+      setShowFlatItems(prev => prev.filter(item => item.typology_id !== typologyId));
+      setBudgetPrices(prev => {
+        const newPrices = { ...prev };
+        delete newPrices[typologyId];
+        return newPrices;
+      });
+
+      console.log('[useLivingBudget] Typology removed from budget');
+    } catch (err) {
+      console.error('[useLivingBudget] Error removing typology from budget:', err);
+    }
+  }, [budgetId]);
+
+  // Create a custom typology (project-specific item)
+  const createCustomTypology = useCallback(async (
+    name: string,
+    category: string,
+    price: number
+  ): Promise<LivingTypology | null> => {
+    console.log('[useLivingBudget] Creating custom typology:', { name, category, price });
+
+    try {
+      const { data, error } = await db
+        .from('living_typologies')
+        .insert({
+          name,
+          category,
+          default_unit_price: price,
+          is_active: true,
+          sort_order: typologies.length + 1,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        console.error('[useLivingBudget] Error creating custom typology:', {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint,
+        });
+        return null;
+      }
+
+      console.log('[useLivingBudget] Custom typology created:', data);
+
+      if (data) {
+        setTypologies(prev => [...prev, data]);
+        setBudgetTypologies(prev => [...prev, data.id]);
+      }
+
+      return data;
+    } catch (err) {
+      console.error('[useLivingBudget] Error creating custom typology:', err);
+      return null;
+    }
+  }, [typologies.length]);
 
   return {
     budget,
@@ -404,6 +687,16 @@ export function useLivingBudget(budgetId: string | null) {
     updateBudget,
     reorderApartmentTypes,
     refresh: loadBudget,
+    // New price management
+    budgetPrices,
+    getUnitPrice,
+    updateUnitPrice,
+    // New typology management
+    budgetTypologies,
+    addTypologyToBudget,
+    removeTypologyFromBudget,
+    createCustomTypology,
+    reorderBudgetTypologies,
   };
 }
 
