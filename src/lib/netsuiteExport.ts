@@ -531,32 +531,45 @@ export function generateNetSuiteExcel(
   // Build Celigo header row (row 0)
   const celigoRow = ['celigo >>', ...Array(53).fill('')];
 
-  // Build data rows
-  const dataRows: (string | number | boolean)[][] = [];
+  // Build data rows - separate main rows from IC subsidiary rows
+  // Main rows include: headings, subheadings, standard items, and IC main selling rows
+  // IC sub rows: the subsidiary rows for intercompany items
+  const mainRows: (string | number | boolean)[][] = [];
+  const icSubRows: { row: (string | number | boolean)[]; icJobNumber: string }[] = [];
   let sortOrder = 1;
 
+  // First pass: collect all main rows and IC sub rows
   for (const row of quote.rows) {
     if (row.type === 'heading') {
-      dataRows.push(buildHeadingRow(row, sortOrder, quote, context));
+      mainRows.push(buildHeadingRow(row, sortOrder, quote, context));
       sortOrder++;
     } else if (row.type === 'subheading') {
-      dataRows.push(buildSubheadingRow(row, sortOrder, quote, context));
+      mainRows.push(buildSubheadingRow(row, sortOrder, quote, context));
       sortOrder++;
     } else if (row.type === 'lineItem') {
       if (row.isIntercompany) {
         // Add main selling row with revised figures
-        dataRows.push(buildIntercompanyMainRow(row, sortOrder, quote, context));
+        mainRows.push(buildIntercompanyMainRow(row, sortOrder, quote, context));
         sortOrder++;
-        // Add intercompany row immediately after
+        // Collect IC sub row for later (will be added at end, grouped by IC job number)
         const icSubsidiaryName = getICSubsidiaryName(row);
-        dataRows.push(buildIntercompanySubRow(row, sortOrder, quote, context, icSubsidiaryName));
+        icSubRows.push({
+          row: buildIntercompanySubRow(row, sortOrder, quote, context, icSubsidiaryName),
+          icJobNumber: row.icJobNumber || '',
+        });
         sortOrder++;
       } else {
-        dataRows.push(buildStandardRow(row, sortOrder, quote, context));
+        mainRows.push(buildStandardRow(row, sortOrder, quote, context));
         sortOrder++;
       }
     }
   }
+
+  // Sort IC sub rows by IC job number (keep them together by job)
+  icSubRows.sort((a, b) => a.icJobNumber.localeCompare(b.icJobNumber));
+
+  // Combine: main rows first, then IC sub rows at the end
+  const dataRows = [...mainRows, ...icSubRows.map(ic => ic.row)];
 
   // Create workbook
   const wb = XLSX.utils.book_new();

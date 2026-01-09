@@ -2712,10 +2712,10 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '136px', minWidth: '136px' }}>
                   Fabric
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '280px', minWidth: '200px', maxWidth: '280px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '380px', minWidth: '300px', maxWidth: '400px' }}>
                   Description
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '120px', minWidth: '100px' }}>
+                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '160px', minWidth: '140px' }}>
                   Vendor
                 </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '180px', minWidth: '160px' }}>
@@ -2725,7 +2725,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '95px', minWidth: '95px' }}>
                   Purchase Currency
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '90px', minWidth: '90px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
                   List Price
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
@@ -2743,7 +2743,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
                   Margin {sellCurrencySymbol}
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '60px', minWidth: '60px' }}>
+                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
                   GPA %
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
@@ -2907,7 +2907,10 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                           </button>
                         </div>
                       </DragHandleCell>
-                      <td className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      {/* Empty cell for PO column alignment */}
+                      <td className="py-2 px-1" style={{ backgroundColor: '#285742', width: '40px', minWidth: '40px' }}></td>
+                      {/* Job number input - aligned with Job # column */}
+                      <td className="py-2 px-2" style={{ backgroundColor: '#285742', width: '95px', minWidth: '95px' }}>
                         <input
                           type="text"
                           value={row.jobNumber}
@@ -2916,7 +2919,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                           placeholder="Job #"
                         />
                       </td>
-                      <td colSpan={26 + (showIntercompanyColumns ? 13 : 0) + (showIntrastatColumns ? 7 : 0)} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
+                      <td colSpan={25 + (showIntercompanyColumns ? 13 : 0) + (showIntrastatColumns ? 7 : 0)} className="py-2 px-2" style={{ backgroundColor: '#285742' }}>
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -3284,7 +3287,7 @@ export function QuoteForm({ projectId, jobId }: QuoteFormProps) {
                             className="w-full px-1 py-1.5 text-xs border border-blue-200 rounded bg-white disabled:bg-gray-100 disabled:text-gray-400"
                           >
                             <option value="">Select...</option>
-                            {SUBSIDIARY_OPTIONS.filter(s => s.value !== quoteData.subsidiary).map(s => (
+                            {SUBSIDIARY_OPTIONS.map(s => (
                               <option key={s.value} value={s.value}>{s.label}</option>
                             ))}
                           </select>
