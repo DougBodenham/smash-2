@@ -359,8 +359,9 @@ function OverviewTab({
 function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMasterSchedule: boolean }) {
   const { quotes, loading } = useProjectQuotes(project.id);
 
-  // Separate project-level quotes (from Living Budget) and job-level quotes
-  const projectLevelQuotes = quotes.filter(q => q.livingBudgetId && !q.jobId);
+  // Separate project-level quotes (no job_id) and job-level quotes
+  // Project-level includes Living Budget quotes AND direct project quotes
+  const projectLevelQuotes = quotes.filter(q => !q.jobId);
   const jobLevelQuotes = quotes.filter(q => q.jobId);
 
   const statusColors: Record<string, { bg: string; color: string }> = {
@@ -378,7 +379,7 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
     );
   }
 
-  // If no quotes exist, show prompt
+  // If no quotes exist, show prompt with Create Quote button
   if (quotes.length === 0 && !hasMasterSchedule) {
     return (
       <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
@@ -389,19 +390,44 @@ function QuotesTab({ project, hasMasterSchedule }: { project: Project; hasMaster
         </div>
         <h3 className="text-lg font-semibold text-gray-700 mb-2">No Quotes Yet</h3>
         <p className="text-sm text-gray-500 mb-6 max-w-md mx-auto">
-          Create a Living Budget to generate a Master Schedule quote, or create quotes for individual jobs.
+          Create a project quote, a Living Budget to generate a Master Schedule quote, or create quotes for individual jobs.
         </p>
+        <Link
+          href={`/quote/new?projectId=${project.id}`}
+          className="inline-flex items-center px-4 py-2 text-sm font-medium text-white rounded-md transition-colors"
+          style={{ backgroundColor: '#285742' }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Create Quote
+        </Link>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      {/* Project-Level Quotes (from Living Budget) */}
+      {/* Header with Create Quote button */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold" style={{ color: '#100c08' }}>Quotes</h2>
+        <Link
+          href={`/quote/new?projectId=${project.id}`}
+          className="inline-flex items-center px-4 py-2 text-sm font-medium text-white rounded-md transition-colors"
+          style={{ backgroundColor: '#285742' }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Create Quote
+        </Link>
+      </div>
+
+      {/* Project-Level Quotes */}
       {projectLevelQuotes.length > 0 && (
         <div>
           <h3 className="text-lg font-semibold mb-4" style={{ color: '#100c08' }}>
-            Master Schedule Quotes
+            Project Quotes
           </h3>
           <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
             {/* Table Header */}

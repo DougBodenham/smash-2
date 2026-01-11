@@ -375,7 +375,8 @@ export function useCreateQuote() {
   const [error, setError] = useState<string | null>(null);
 
   const createQuote = async (data: {
-    jobId: string;
+    jobId?: string;
+    projectId?: string;
     quoteReference: string;
     subsidiaryId?: string;
     sellingCurrency: string;
@@ -383,19 +384,34 @@ export function useCreateQuote() {
     setLoading(true);
     setError(null);
 
+    // Must have either jobId or projectId
+    if (!data.jobId && !data.projectId) {
+      setError('Either jobId or projectId is required');
+      setLoading(false);
+      return null;
+    }
+
     try {
+      const insertData: Record<string, unknown> = {
+        quote_reference: data.quoteReference,
+        version: 1,
+        is_current: true,
+        status: 'Draft',
+        subsidiary_id: data.subsidiaryId || null,
+        selling_currency: data.sellingCurrency,
+        vat_rate: 20, // Default UK VAT
+      };
+
+      // Set job_id if provided, otherwise set project_id for project-level quotes
+      if (data.jobId) {
+        insertData.job_id = data.jobId;
+      } else if (data.projectId) {
+        insertData.project_id = data.projectId;
+      }
+
       const { data: quote, error: insertError } = await supabase
         .from('quotes')
-        .insert({
-          job_id: data.jobId,
-          quote_reference: data.quoteReference,
-          version: 1,
-          is_current: true,
-          status: 'Draft',
-          subsidiary_id: data.subsidiaryId || null,
-          selling_currency: data.sellingCurrency,
-          vat_rate: 20, // Default UK VAT
-        })
+        .insert(insertData)
         .select()
         .single();
 

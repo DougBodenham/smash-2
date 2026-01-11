@@ -4,7 +4,13 @@ const nextConfig: NextConfig = {
   images: {
     // Allow data URLs for base64 encoded product images
     dangerouslyAllowSVG: true,
-    remotePatterns: [],
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: 'bonokptbiduznjbrlnii.supabase.co',
+        pathname: '/storage/v1/object/public/**',
+      },
+    ],
   },
   // Turbopack config for pdfjs-dist compatibility
   turbopack: {

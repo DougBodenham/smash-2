@@ -1,9 +1,49 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 
+interface BucketConfig {
+  name: string;
+  public: boolean;
+  fileSizeLimit: number;
+  allowedMimeTypes: string[];
+}
+
+const BUCKETS: BucketConfig[] = [
+  {
+    name: 'floor-plans',
+    public: false,
+    fileSizeLimit: 52428800, // 50MB limit
+    allowedMimeTypes: [
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      // DWG files
+      'application/acad',
+      'application/x-acad',
+      'application/autocad_dwg',
+      'image/vnd.dwg',
+      'application/dwg',
+      'application/x-dwg',
+    ],
+  },
+  {
+    name: 'product-images',
+    public: true, // Public for display in quotes and PDFs
+    fileSizeLimit: 10485760, // 10MB limit
+    allowedMimeTypes: [
+      'image/png',
+      'image/jpeg',
+      'image/jpg',
+      'image/webp',
+      'image/gif',
+    ],
+  },
+];
+
 export async function POST() {
   try {
-    // Check if bucket already exists
+    // Check existing buckets
     const { data: buckets, error: listError } = await supabase.storage.listBuckets();
 
     if (listError) {
@@ -14,48 +54,39 @@ export async function POST() {
       );
     }
 
-    const bucketExists = buckets?.some((b) => b.name === 'floor-plans');
+    const existingBucketNames = new Set(buckets?.map((b) => b.name) || []);
+    const results: { name: string; created: boolean; error?: string }[] = [];
 
-    if (bucketExists) {
-      return NextResponse.json({
-        success: true,
-        message: 'Bucket "floor-plans" already exists',
-        created: false,
+    // Create each bucket if it doesn't exist
+    for (const bucketConfig of BUCKETS) {
+      if (existingBucketNames.has(bucketConfig.name)) {
+        results.push({ name: bucketConfig.name, created: false });
+        continue;
+      }
+
+      const { error } = await supabase.storage.createBucket(bucketConfig.name, {
+        public: bucketConfig.public,
+        fileSizeLimit: bucketConfig.fileSizeLimit,
+        allowedMimeTypes: bucketConfig.allowedMimeTypes,
       });
+
+      if (error) {
+        console.error(`Error creating bucket "${bucketConfig.name}":`, error);
+        results.push({ name: bucketConfig.name, created: false, error: error.message });
+      } else {
+        results.push({ name: bucketConfig.name, created: true });
+      }
     }
 
-    // Create floor-plans bucket
-    const { data, error } = await supabase.storage.createBucket('floor-plans', {
-      public: false,
-      fileSizeLimit: 52428800, // 50MB limit
-      allowedMimeTypes: [
-        'application/pdf',
-        'image/png',
-        'image/jpeg',
-        'image/webp',
-        // DWG files
-        'application/acad',
-        'application/x-acad',
-        'application/autocad_dwg',
-        'image/vnd.dwg',
-        'application/dwg',
-        'application/x-dwg',
-      ],
-    });
-
-    if (error) {
-      console.error('Error creating bucket:', error);
-      return NextResponse.json(
-        { success: false, error: `Failed to create bucket: ${error.message}` },
-        { status: 500 }
-      );
-    }
+    const anyCreated = results.some((r) => r.created);
+    const anyErrors = results.some((r) => r.error);
 
     return NextResponse.json({
-      success: true,
-      message: 'Bucket "floor-plans" created successfully',
-      created: true,
-      data,
+      success: !anyErrors,
+      message: anyCreated
+        ? `Created buckets: ${results.filter((r) => r.created).map((r) => r.name).join(', ')}`
+        : 'All buckets already exist',
+      results,
     });
   } catch (error) {
     console.error('Setup storage error:', error);
@@ -68,7 +99,7 @@ export async function POST() {
 
 export async function GET() {
   try {
-    // Check if bucket exists and get info
+    // Check if buckets exist and get info
     const { data: buckets, error } = await supabase.storage.listBuckets();
 
     if (error) {
@@ -78,13 +109,20 @@ export async function GET() {
       );
     }
 
-    const floorPlansBucket = buckets?.find((b) => b.name === 'floor-plans');
+    const existingBucketNames = new Set(buckets?.map((b) => b.name) || []);
+    const bucketStatus = BUCKETS.map((config) => ({
+      name: config.name,
+      exists: existingBucketNames.has(config.name),
+      config: {
+        public: config.public,
+        fileSizeLimit: config.fileSizeLimit,
+      },
+    }));
 
     return NextResponse.json({
       success: true,
-      exists: !!floorPlansBucket,
-      bucket: floorPlansBucket || null,
-      allBuckets: buckets?.map((b) => b.name) || [],
+      buckets: bucketStatus,
+      allBuckets: buckets?.map((b) => ({ name: b.name, public: b.public })) || [],
     });
   } catch (error) {
     console.error('Check storage error:', error);

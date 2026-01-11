@@ -71,17 +71,17 @@ export function generateScheduleHTML(data: SchedulePDFData): string {
     <table class="line-items-table">
       <thead>
         <tr>
-          <th style="width: 4%">#</th>
-          <th style="width: 8%">Heading</th>
-          <th style="width: 10%">Location</th>
-          <th style="width: 28%">Description</th>
-          <th style="width: 5%">Image</th>
-          <th style="width: 5%">Finish</th>
-          <th style="width: 14%">Supplier</th>
+          <th style="width: 3%">#</th>
+          <th style="width: 7%">Heading</th>
+          <th style="width: 8%">Location</th>
+          <th style="width: 20%">Description</th>
+          <th style="width: 11%">Image</th>
+          <th style="width: 11%">Finish</th>
+          <th style="width: 12%">Supplier</th>
           <th style="width: 6%">Lead Time</th>
           <th style="width: 5%">Qty</th>
-          <th style="width: 7%" class="currency">Unit</th>
-          <th style="width: 8%" class="currency">Total</th>
+          <th style="width: 8%" class="currency">Unit</th>
+          <th style="width: 9%" class="currency">Total</th>
         </tr>
       </thead>
       <tbody>
@@ -91,8 +91,8 @@ export function generateScheduleHTML(data: SchedulePDFData): string {
             <td>${escapeHtml(item.heading)}</td>
             <td>${escapeHtml(item.location)}</td>
             <td class="description">${escapeHtml(item.description)}</td>
-            <td>${item.productImageUrl ? `<img src="${item.productImageUrl}" class="thumbnail" onerror="this.style.display='none'" />` : '<div class="thumbnail-placeholder"></div>'}</td>
-            <td>${item.fabricImageUrl ? `<img src="${item.fabricImageUrl}" class="thumbnail" onerror="this.style.display='none'" />` : '<div class="thumbnail-placeholder"></div>'}</td>
+            <td class="image-cell">${item.productImageUrl ? `<img src="${item.productImageUrl}" class="thumbnail" onerror="this.style.display='none'" />` : ''}</td>
+            <td class="image-cell">${item.fabricImageUrl ? `<img src="${item.fabricImageUrl}" class="thumbnail" onerror="this.style.display='none'" />` : ''}</td>
             <td>${escapeHtml(item.supplierName)}</td>
             <td>${escapeHtml(item.leadTime)}</td>
             <td>${item.quantity}</td>
@@ -230,6 +230,12 @@ export function generateScheduleHTML(data: SchedulePDFData): string {
           vertical-align: top;
         }
 
+        td.image-cell {
+          text-align: center;
+          vertical-align: middle;
+          padding: 2px;
+        }
+
         tr:nth-child(even) {
           background: #fafafa;
         }
@@ -280,18 +286,13 @@ export function generateScheduleHTML(data: SchedulePDFData): string {
         }
 
         .thumbnail {
-          width: 35px;
-          height: 35px;
+          width: 120px;
+          height: 120px;
           object-fit: contain;
           border: 1px solid #eee;
+          border-radius: 4px;
         }
 
-        .thumbnail-placeholder {
-          width: 35px;
-          height: 35px;
-          background: #f5f5f5;
-          border: 1px solid #eee;
-        }
 
         /* Terms Section */
         .terms-section {

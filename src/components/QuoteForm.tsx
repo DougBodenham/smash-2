@@ -28,6 +28,7 @@ import { ScreenshotCaptureModal, CapturedProduct } from './ScreenshotCaptureModa
 import { SupplierQuoteImportModal, ImportedLineItem } from './SupplierQuoteImportModal';
 import { QuoteInfo } from '@/config/productCapturePrompts';
 import { downloadNetSuiteExcel, type ExportContext } from '@/lib/netsuiteExport';
+import { uploadProductImage, uploadFabricImage } from '@/lib/imageUpload';
 import { downloadScheduleExcel, downloadSchedulePDFPuppeteer, type ScheduleExportContext } from '@/lib/scheduleExport';
 import { ContextImageUploadModal } from './ContextImageUploadModal';
 import { GenerateSceneModal } from './GenerateSceneModal';
@@ -834,15 +835,18 @@ function ImageUploadButton({
   currentImage,
   onImageChange,
   onViewImage,
+  imageType = 'product',
 }: {
   itemId: string;
   currentImage?: string;
   onImageChange: (id: string, image: string | undefined) => void;
   onViewImage?: (imageSrc: string) => void;
+  imageType?: 'product' | 'fabric';
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -851,13 +855,37 @@ function ImageUploadButton({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target?.result as string;
-      onImageChange(itemId, base64);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    setIsUploading(true);
+    try {
+      // Upload to Supabase Storage
+      const uploadFn = imageType === 'product' ? uploadProductImage : uploadFabricImage;
+      const publicUrl = await uploadFn(file, itemId);
+
+      if (publicUrl) {
+        onImageChange(itemId, publicUrl);
+      } else {
+        // Fallback to base64 if upload fails
+        console.warn('Supabase upload failed, falling back to base64');
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const base64 = event.target?.result as string;
+          onImageChange(itemId, base64);
+        };
+        reader.readAsDataURL(file);
+      }
+    } catch (error) {
+      console.error('Image upload error:', error);
+      // Fallback to base64 on error
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const base64 = event.target?.result as string;
+        onImageChange(itemId, base64);
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setIsUploading(false);
+      e.target.value = '';
+    }
   };
 
   const handleRemoveImage = (e: React.MouseEvent) => {
@@ -881,12 +909,21 @@ function ImageUploadButton({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/jpg"
+        accept="image/png,image/jpeg,image/jpg,image/webp"
         onChange={handleFileChange}
         className="hidden"
+        disabled={isUploading}
       />
 
-      {currentImage ? (
+      {isUploading ? (
+        <div className="w-[120px] h-[120px] rounded-lg border-2 border-dashed border-green-400 flex flex-col items-center justify-center text-green-600 bg-green-50">
+          <svg className="animate-spin h-8 w-8 mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          <span className="text-xs">Uploading...</span>
+        </div>
+      ) : currentImage ? (
         <div className="relative group">
           {/* Image thumbnail - click to view */}
           <div
@@ -1380,9 +1417,9 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
     }
   }, [jobId, quoteLoading, supabaseQuote, supabaseLineItems, clientName, projectName, isInitialized, convertFromSupabase]);
 
-  // Auto-save to Supabase when in job mode (debounced)
+  // Auto-save to Supabase when in job or project mode (debounced)
   useEffect(() => {
-    if (!jobId || !isInitialized || !hasUnsavedChanges) return;
+    if ((!jobId && !projectId) || !isInitialized || !hasUnsavedChanges) return;
 
     // Clear existing timeout
     if (saveTimeoutRef.current) {
@@ -1397,10 +1434,11 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
         // Use existing quote ID from prop, state, or supabase query
         let currentQuoteId: string | null | undefined = quoteId || activeQuoteId || supabaseQuote?.id;
 
-        // Create quote if it doesn't exist and we have a jobId
-        if (!currentQuoteId && jobId) {
+        // Create quote if it doesn't exist and we have a jobId or projectId
+        if (!currentQuoteId && (jobId || projectId)) {
           currentQuoteId = await createQuote({
-            jobId,
+            jobId: jobId || undefined,
+            projectId: projectId || undefined,
             quoteReference: quoteData.referenceNumber,
             sellingCurrency: quoteData.sellingCurrency,
           });
@@ -1414,16 +1452,18 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
           const supabaseItems = convertToSupabase(quoteData.rows, currentQuoteId);
           await saveAllLineItems(currentQuoteId, supabaseItems as QuoteLineItem[]);
 
-          // Calculate and update job totals
-          const lineItems = quoteData.rows.filter(r => r.type === 'lineItem') as LineItemRow[];
-          const totalValue = lineItems.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
-          const totalProfit = lineItems.reduce((sum, item) => {
-            const netCost = item.listPrice * (1 - item.discount / 100) * item.exchangeRate;
-            const marginValue = item.unitPrice - netCost;
-            return sum + (marginValue * item.quantity);
-          }, 0);
+          // Calculate and update job totals (only if this is a job-level quote)
+          if (jobId) {
+            const lineItems = quoteData.rows.filter(r => r.type === 'lineItem') as LineItemRow[];
+            const totalValue = lineItems.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
+            const totalProfit = lineItems.reduce((sum, item) => {
+              const netCost = item.listPrice * (1 - item.discount / 100) * item.exchangeRate;
+              const marginValue = item.unitPrice - netCost;
+              return sum + (marginValue * item.quantity);
+            }, 0);
 
-          await updateJobTotals(jobId, totalValue, totalProfit);
+            await updateJobTotals(jobId, totalValue, totalProfit);
+          }
 
           setSaveStatus('saved');
           setHasUnsavedChanges(false);
@@ -1442,11 +1482,11 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [jobId, isInitialized, hasUnsavedChanges, quoteId, activeQuoteId, supabaseQuote?.id, quoteData, createQuote, saveAllLineItems, updateJobTotals, convertToSupabase, setSaveStatus]);
+  }, [jobId, projectId, isInitialized, hasUnsavedChanges, quoteId, activeQuoteId, supabaseQuote?.id, quoteData, createQuote, saveAllLineItems, updateJobTotals, convertToSupabase, setSaveStatus]);
 
   // Warn user before navigating away with unsaved changes
   useEffect(() => {
-    if (!jobId || !hasUnsavedChanges) return;
+    if ((!jobId && !projectId) || !hasUnsavedChanges) return;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -1456,7 +1496,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [jobId, hasUnsavedChanges]);
+  }, [jobId, projectId, hasUnsavedChanges]);
 
   // Copy invoice address to delivery when checkbox is toggled
   useEffect(() => {
@@ -3209,7 +3249,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                     </td>
                     {/* Fabric Image */}
                     <td className="py-3 px-2 align-middle">
-                      <ImageUploadButton itemId={item.id} currentImage={item.fabricImage} onImageChange={updateLineItemFabricImage} onViewImage={setLightboxImage} />
+                      <ImageUploadButton itemId={item.id} currentImage={item.fabricImage} onImageChange={updateLineItemFabricImage} onViewImage={setLightboxImage} imageType="fabric" />
                     </td>
                     {/* Description */}
                     <td className="py-3 px-2 align-top" style={{ maxWidth: '280px', minWidth: '200px' }}>
