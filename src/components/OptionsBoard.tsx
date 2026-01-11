@@ -1,0 +1,344 @@
+'use client';
+
+import { useMemo } from 'react';
+import Link from 'next/link';
+import { useOptionsBoard } from '@/hooks/useOptionsBoard';
+import { ProductOptionCard } from './ProductOptionCard';
+import type { BudgetItemWithOptions, PriceTier, ProductOptionInput } from '@/types/productOptions';
+
+interface OptionsBoardProps {
+  budgetId: string;
+}
+
+const currencySymbols: Record<string, string> = {
+  GBP: '£',
+  USD: '$',
+  EUR: '€',
+};
+
+function OptionsRow({
+  item,
+  currency,
+  onUpdate,
+  onSetPreferred,
+  onUploadImage,
+}: {
+  item: BudgetItemWithOptions;
+  currency: string;
+  onUpdate: (budgetItemId: string, priceTier: PriceTier, data: ProductOptionInput) => void;
+  onSetPreferred: (budgetItemId: string, priceTier: PriceTier) => void;
+  onUploadImage: (budgetItemId: string, priceTier: PriceTier, file: File) => void;
+}) {
+  const preferredOption = item.preferredTier ? item.options[item.preferredTier] : undefined;
+  const currencySymbol = currencySymbols[currency] || '£';
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
+      {/* Row Header */}
+      <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
+        <div className="flex items-center gap-3">
+          <h3 className="font-semibold text-gray-900">{item.typology_name}</h3>
+          <span className="px-2 py-0.5 bg-gray-100 text-gray-600 text-sm rounded-full">
+            x{item.quantity}
+          </span>
+          {item.category && (
+            <span className="text-sm text-gray-500">{item.category}</span>
+          )}
+        </div>
+        {item.preferredTier && (
+          <span className="text-sm text-green-600 font-medium">
+            ✓ {item.preferredTier.charAt(0).toUpperCase() + item.preferredTier.slice(1)} selected
+          </span>
+        )}
+      </div>
+
+      {/* Options Grid */}
+      <div className="grid grid-cols-4 gap-4">
+        {/* Bronze Option */}
+        <div>
+          <div className="text-xs font-semibold text-amber-700 mb-2 flex items-center justify-between">
+            <span>OPTION 01 - BRONZE</span>
+            {item.bronze_unit_price && (
+              <span className="text-amber-600">{currencySymbol}{item.bronze_unit_price.toLocaleString()}</span>
+            )}
+          </div>
+          <ProductOptionCard
+            option={item.options.bronze}
+            targetPrice={item.bronze_unit_price}
+            priceTier="bronze"
+            isPreferred={item.preferredTier === 'bronze'}
+            currency={currency}
+            onUpdate={(data) => onUpdate(item.id, 'bronze', data)}
+            onSetPreferred={() => onSetPreferred(item.id, 'bronze')}
+            onUploadImage={(file) => onUploadImage(item.id, 'bronze', file)}
+          />
+        </div>
+
+        {/* Silver Option */}
+        <div>
+          <div className="text-xs font-semibold text-gray-600 mb-2 flex items-center justify-between">
+            <span>OPTION 02 - SILVER</span>
+            {item.silver_unit_price && (
+              <span className="text-gray-500">{currencySymbol}{item.silver_unit_price.toLocaleString()}</span>
+            )}
+          </div>
+          <ProductOptionCard
+            option={item.options.silver}
+            targetPrice={item.silver_unit_price}
+            priceTier="silver"
+            isPreferred={item.preferredTier === 'silver'}
+            currency={currency}
+            onUpdate={(data) => onUpdate(item.id, 'silver', data)}
+            onSetPreferred={() => onSetPreferred(item.id, 'silver')}
+            onUploadImage={(file) => onUploadImage(item.id, 'silver', file)}
+          />
+        </div>
+
+        {/* Gold Option */}
+        <div>
+          <div className="text-xs font-semibold text-yellow-700 mb-2 flex items-center justify-between">
+            <span>OPTION 03 - GOLD</span>
+            {item.gold_unit_price && (
+              <span className="text-yellow-600">{currencySymbol}{item.gold_unit_price.toLocaleString()}</span>
+            )}
+          </div>
+          <ProductOptionCard
+            option={item.options.gold}
+            targetPrice={item.gold_unit_price}
+            priceTier="gold"
+            isPreferred={item.preferredTier === 'gold'}
+            currency={currency}
+            onUpdate={(data) => onUpdate(item.id, 'gold', data)}
+            onSetPreferred={() => onSetPreferred(item.id, 'gold')}
+            onUploadImage={(file) => onUploadImage(item.id, 'gold', file)}
+          />
+        </div>
+
+        {/* Preferred Option Display */}
+        <div>
+          <div className="text-xs font-semibold text-green-700 mb-2">
+            PREFERRED OPTION
+          </div>
+          {preferredOption && item.preferredTier ? (
+            <ProductOptionCard
+              option={preferredOption}
+              targetPrice={item[`${item.preferredTier}_unit_price` as keyof typeof item] as number | null}
+              priceTier={item.preferredTier}
+              isPreferred={true}
+              currency={currency}
+              onUpdate={() => {}}
+              onSetPreferred={() => {}}
+              onUploadImage={() => {}}
+              readOnly
+            />
+          ) : (
+            <div className="rounded-lg border-2 border-dashed border-gray-300 p-6 h-full min-h-[300px] flex flex-col items-center justify-center text-gray-400">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <p className="text-sm text-center">Select a preferred option<br />from the left</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OptionsBoard({ budgetId }: OptionsBoardProps) {
+  const {
+    board,
+    budget,
+    budgetItems,
+    loading,
+    saving,
+    error,
+    updateProductOption,
+    setPreferredOption,
+    uploadProductImage,
+    getCompletionStatus,
+    generateQuoteFromOptions,
+  } = useOptionsBoard(budgetId);
+
+  const completionStatus = useMemo(() => getCompletionStatus(), [getCompletionStatus]);
+
+  // Group items by section
+  const itemsBySection = useMemo(() => {
+    const groups: Record<string, BudgetItemWithOptions[]> = {};
+    budgetItems.forEach(item => {
+      const sectionName = item.section_name || 'Uncategorized';
+      if (!groups[sectionName]) {
+        groups[sectionName] = [];
+      }
+      groups[sectionName].push(item);
+    });
+    return groups;
+  }, [budgetItems]);
+
+  const allPreferredSelected = completionStatus.complete === completionStatus.total && completionStatus.total > 0;
+
+  if (loading) {
+    return (
+      <div className="p-8 flex items-center justify-center">
+        <div className="flex items-center gap-3 text-gray-500">
+          <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          Loading options board...
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-8">
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
+          <p className="font-medium">Error loading options board</p>
+          <p className="text-sm mt-1">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6 max-w-[1600px] mx-auto">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <Link
+              href={budget?.project_id ? `/project/${budget.project_id}` : '#'}
+              className="text-gray-500 hover:text-gray-700"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+              </svg>
+            </Link>
+            <h1 className="text-2xl font-bold text-gray-900">
+              {board?.name || 'Product Options'}
+            </h1>
+          </div>
+          <p className="text-gray-500">
+            Select products for each budget item. {budget?.name && `Budget: ${budget.name}`}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-4">
+          {/* Completion Status */}
+          <div className="text-right">
+            <div className="text-sm text-gray-500">Progress</div>
+            <div className="flex items-center gap-2">
+              <div className="w-32 h-2 bg-gray-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-green-500 transition-all"
+                  style={{ width: `${completionStatus.percentage}%` }}
+                />
+              </div>
+              <span className="text-sm font-medium text-gray-700">
+                {completionStatus.complete}/{completionStatus.total}
+              </span>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!allPreferredSelected}
+              className="px-4 py-2 text-sm font-medium border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              title={allPreferredSelected ? 'Export presentation' : 'Select all preferred options first'}
+            >
+              <span className="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                Export Presentation
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={generateQuoteFromOptions}
+              disabled={!allPreferredSelected || saving}
+              className="px-4 py-2 text-sm font-medium text-white rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ backgroundColor: '#0D5C4B' }}
+              title={allPreferredSelected ? 'Generate quote from selections' : 'Select all preferred options first'}
+            >
+              <span className="flex items-center gap-2">
+                {saving ? (
+                  <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                )}
+                Generate Quote
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Items by Section */}
+      {Object.entries(itemsBySection).map(([sectionName, items]) => (
+        <div key={sectionName} className="mb-8">
+          <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-green-500"></span>
+            {sectionName}
+            <span className="text-sm font-normal text-gray-500">({items.length} items)</span>
+          </h2>
+
+          {items.map(item => (
+            <OptionsRow
+              key={item.id}
+              item={item}
+              currency={budget?.currency || 'GBP'}
+              onUpdate={updateProductOption}
+              onSetPreferred={setPreferredOption}
+              onUploadImage={uploadProductImage}
+            />
+          ))}
+        </div>
+      ))}
+
+      {/* Empty State */}
+      {budgetItems.length === 0 && (
+        <div className="bg-white rounded-lg border border-gray-200 p-12 text-center">
+          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-gray-700 mb-2">No Budget Items</h3>
+          <p className="text-sm text-gray-500 mb-4">
+            This budget doesn&apos;t have any items yet. Add items to the budget first.
+          </p>
+          <Link
+            href={`/budget/${budgetId}`}
+            className="inline-flex items-center px-4 py-2 text-sm font-medium text-white rounded-md"
+            style={{ backgroundColor: '#0D5C4B' }}
+          >
+            Go to Budget
+          </Link>
+        </div>
+      )}
+
+      {/* Saving Indicator */}
+      {saving && (
+        <div className="fixed bottom-4 right-4 bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg flex items-center gap-2">
+          <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          Saving...
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default OptionsBoard;

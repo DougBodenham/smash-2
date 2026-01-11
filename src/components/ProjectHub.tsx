@@ -93,7 +93,7 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string; color: string }[] =
 // Subsidiary options will now be fetched from Supabase
 
 // Tab type
-type TabId = 'overview' | 'budgets' | 'programme' | 'resources' | 'moodboard' | 'tasks' | 'floor-plans' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
+type TabId = 'overview' | 'budgets' | 'options' | 'programme' | 'resources' | 'moodboard' | 'tasks' | 'floor-plans' | 'quotes' | 'purchasing' | 'delivery' | 'invoicing';
 
 interface Tab {
   id: TabId;
@@ -105,6 +105,7 @@ interface Tab {
 const TABS: Tab[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'budgets', label: 'Budgets' },
+  { id: 'options', label: 'Options' },
   { id: 'programme', label: 'Programme' },
   { id: 'resources', label: 'Resources' },
   { id: 'moodboard', label: 'Moodboard' },
@@ -773,6 +774,140 @@ function BudgetsTab({ project }: { project: Project }) {
   );
 }
 
+// Options Tab - Shows product options boards for budgets
+function OptionsTab({ project }: { project: Project }) {
+  const { budgets, loading } = useBudgets(project.id);
+
+  const statusColors: Record<string, { bg: string; color: string }> = {
+    draft: { bg: '#f3f4f6', color: '#6b7280' },
+    in_progress: { bg: '#dbeafe', color: '#1d4ed8' },
+    complete: { bg: '#dcfce7', color: '#166534' },
+    approved: { bg: '#fef3c7', color: '#92400e' },
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-gray-500">Loading options boards...</div>
+      </div>
+    );
+  }
+
+  if (budgets.length === 0) {
+    return (
+      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+          </svg>
+        </div>
+        <h3 className="text-lg font-semibold text-gray-700 mb-2">No Product Options Boards Yet</h3>
+        <p className="text-sm text-gray-500 mb-4">
+          Create a budget first, then use the &quot;Product Options&quot; button to start selecting products.
+        </p>
+        <Link
+          href={`/budget/new-standard-${project.id}`}
+          className="inline-flex items-center px-4 py-2 text-sm font-medium text-white rounded-md transition-colors"
+          style={{ backgroundColor: '#7c3aed' }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Create Budget
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold" style={{ color: '#100c08' }}>Product Options</h2>
+        <p className="text-sm text-gray-500">Select products for each budget item across Bronze, Silver, and Gold tiers</p>
+      </div>
+
+      {/* Options Boards Table */}
+      <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+        <div className="grid grid-cols-12 gap-4 px-4 py-3 bg-gray-50 border-b border-gray-200 text-xs font-medium uppercase tracking-wide text-gray-500">
+          <div className="col-span-4">Budget</div>
+          <div className="col-span-2">Status</div>
+          <div className="col-span-3">Progress</div>
+          <div className="col-span-3 text-right">Actions</div>
+        </div>
+
+        {budgets.map((budget) => {
+          // For now, we show all budgets and link to their options board
+          // The board will be created automatically when first accessed
+          return (
+            <div
+              key={budget.id}
+              className="grid grid-cols-12 gap-4 px-4 py-3 border-b border-gray-100 last:border-b-0 items-center hover:bg-gray-50 transition-colors"
+            >
+              <div className="col-span-4">
+                <span className="text-sm font-medium text-gray-800">{budget.name}</span>
+                <span className="block text-xs text-gray-400 mt-0.5">
+                  {budget.budgetType === 'multi-floor' ? 'Multi-Floor' : 'Standard'} Budget
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span
+                  className="text-xs px-2 py-1 rounded-full font-medium"
+                  style={{
+                    backgroundColor: statusColors['draft']?.bg || '#f3f4f6',
+                    color: statusColors['draft']?.color || '#6b7280',
+                  }}
+                >
+                  Ready
+                </span>
+              </div>
+              <div className="col-span-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-green-500 transition-all"
+                      style={{ width: '0%' }}
+                    />
+                  </div>
+                  <span className="text-xs text-gray-500">—</span>
+                </div>
+              </div>
+              <div className="col-span-3 text-right">
+                <Link
+                  href={`/options-board/${budget.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
+                  style={{ backgroundColor: '#0D5C4B', color: '#ffffff' }}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                  </svg>
+                  Select Products
+                </Link>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Help text */}
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+        <div className="flex gap-3">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-blue-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <div className="text-sm text-blue-800">
+            <p className="font-medium mb-1">How Product Options Work</p>
+            <p className="text-blue-600">
+              For each budget item, you can select specific products at Bronze, Silver, and Gold price points.
+              Once you&apos;ve made your selections, choose a preferred option for each item and generate a quote.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Purchasing Tab - Shows all POs for the project
 function PurchasingTab({ project }: { project: Project }) {
   // Get all POs for all jobs in this project
@@ -1277,6 +1412,7 @@ export function ProjectHub({ projectId }: { projectId: string }) {
           />
         )}
         {activeTab === 'budgets' && <BudgetsTab project={project} />}
+        {activeTab === 'options' && <OptionsTab project={project} />}
         {activeTab === 'programme' && <ProgrammeView project={project} />}
         {activeTab === 'resources' && <ResourceSchedule projectId={project.id} />}
         {activeTab === 'moodboard' && <MoodboardView project={project} />}
