@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
         hostname: 'bonokptbiduznjbrlnii.supabase.co',
         pathname: '/storage/v1/object/public/**',
       },
+      {
+        protocol: 'https',
+        hostname: 'furniturepractice.censhare.io',
+      },
     ],
   },
   // Turbopack config for pdfjs-dist compatibility
