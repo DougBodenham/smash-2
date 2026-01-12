@@ -381,11 +381,19 @@ export function useCreateQuote() {
     subsidiaryId?: string;
     sellingCurrency: string;
   }): Promise<string | null> => {
+    console.log('[useCreateQuote] createQuote called with:', {
+      jobId: data.jobId,
+      projectId: data.projectId,
+      quoteReference: data.quoteReference,
+      sellingCurrency: data.sellingCurrency,
+    });
+
     setLoading(true);
     setError(null);
 
     // Must have either jobId or projectId
     if (!data.jobId && !data.projectId) {
+      console.error('[useCreateQuote] FAILED: Neither jobId nor projectId provided');
       setError('Either jobId or projectId is required');
       setLoading(false);
       return null;
@@ -409,17 +417,28 @@ export function useCreateQuote() {
         insertData.project_id = data.projectId;
       }
 
+      console.log('[useCreateQuote] Inserting quote to Supabase:', insertData);
+
       const { data: quote, error: insertError } = await supabase
         .from('quotes')
         .insert(insertData)
         .select()
         .single();
 
-      if (insertError) throw insertError;
+      if (insertError) {
+        console.error('[useCreateQuote] Supabase INSERT error:', {
+          message: insertError.message,
+          code: insertError.code,
+          details: insertError.details,
+          hint: insertError.hint,
+        });
+        throw insertError;
+      }
 
+      console.log('[useCreateQuote] SUCCESS - Quote created with ID:', quote.id);
       return quote.id;
     } catch (err) {
-      console.error('Error creating quote:', err);
+      console.error('[useCreateQuote] Caught error:', err);
       setError(err instanceof Error ? err.message : 'Failed to create quote');
       return null;
     } finally {

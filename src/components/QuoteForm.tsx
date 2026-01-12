@@ -8,6 +8,7 @@ import { PRODUCT_CATEGORIES } from '@/config/categories';
 import { SUPPLIERS, getVendorDisplayName } from '@/config/suppliers';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   useQuoteForJob,
   useCreateQuote,
@@ -1110,6 +1111,8 @@ function InsertMenu({
 }
 
 export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
+  const router = useRouter();
+
   // Fetch job data if jobId is provided (for Supabase mode)
   const { job: jobData, loading: jobLoading } = useJob(jobId || '');
 
@@ -1190,6 +1193,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
   // Track if we have unsaved changes
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isCreatingQuote = useRef(false);
 
   // Convert Supabase line items to QuoteRow format
   const convertFromSupabase = useCallback((items: typeof supabaseLineItems): QuoteRow[] => {
@@ -1353,95 +1357,204 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
     });
   }, []);
 
-  // Initialize from Supabase when jobId is provided
+  // Initialize quote - handles quoteId, jobId, or projectId-only cases
   useEffect(() => {
-    console.log('[QuoteForm] Init effect:', {
+    const initQuote = async () => {
+      console.log('[QuoteForm] Init effect running:', {
+        quoteId,
+        jobId,
+        projectId,
+        quoteLoading,
+        isInitialized,
+        isCreatingQuote: isCreatingQuote.current,
+        hasSupabaseQuote: !!supabaseQuote,
+        supabaseQuoteId: supabaseQuote?.id,
+        supabaseLineItemsCount: supabaseLineItems?.length || 0,
+      });
+
+      // Don't reinitialize if already done or creation in progress
+      if (isInitialized || isCreatingQuote.current) {
+        console.log('[QuoteForm] Skipping init - already initialized or creation in progress');
+        return;
+      }
+
+      // Wait for quote loading to complete
+      if (quoteLoading) {
+        console.log('[QuoteForm] Still loading quote, waiting...');
+        return;
+      }
+
+      // Case 1: We have a quoteId prop - load that quote directly
+      if (quoteId && supabaseQuote) {
+        console.log('[QuoteForm] Loading existing quote by ID:', quoteId);
+        const rows = supabaseLineItems.length > 0
+          ? convertFromSupabase(supabaseLineItems)
+          : [emptyLineItem()];
+        console.log('[QuoteForm] Converted rows:', { count: rows.length });
+        setQuoteData((prev) => ({
+          ...prev,
+          clientName,
+          projectName,
+          referenceNumber: supabaseQuote.quoteReference,
+          sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
+          rows,
+        }));
+        setActiveQuoteId(supabaseQuote.id);
+        setIsInitialized(true);
+        return;
+      }
+
+      // Case 2: We have a jobId - use existing logic
+      if (jobId) {
+        if (supabaseQuote && supabaseLineItems.length > 0) {
+          // Load from Supabase
+          console.log('[QuoteForm] Loading from Supabase for job:', {
+            quoteId: supabaseQuote.id,
+            quoteRef: supabaseQuote.quoteReference,
+            lineItemCount: supabaseLineItems.length,
+          });
+          const rows = convertFromSupabase(supabaseLineItems);
+          setQuoteData((prev) => ({
+            ...prev,
+            clientName,
+            projectName,
+            referenceNumber: supabaseQuote.quoteReference,
+            sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
+            rows: rows.length > 0 ? rows : [emptyLineItem()],
+          }));
+          setActiveQuoteId(supabaseQuote.id);
+        } else if (supabaseQuote && supabaseLineItems.length === 0) {
+          // Quote exists but no line items
+          console.log('[QuoteForm] Quote exists but no line items:', supabaseQuote.id);
+          setQuoteData((prev) => ({
+            ...prev,
+            clientName,
+            projectName,
+            referenceNumber: supabaseQuote.quoteReference,
+            sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
+            rows: [emptyLineItem()],
+          }));
+          setActiveQuoteId(supabaseQuote.id);
+        } else {
+          // No existing quote - start fresh
+          console.log('[QuoteForm] No existing quote for job, starting fresh');
+          setQuoteData((prev) => ({
+            ...prev,
+            clientName,
+            projectName,
+            referenceNumber: generateReferenceNumber(),
+            rows: [emptyLineItem()],
+          }));
+        }
+        setIsInitialized(true);
+        return;
+      }
+
+      // Case 3: We have a projectId but no quoteId/jobId - CREATE a new quote
+      if (projectId && !quoteId && !jobId) {
+        // Set flag IMMEDIATELY before any async work to prevent duplicate creation
+        isCreatingQuote.current = true;
+        console.log('[QuoteForm] Creating new project-level quote for project:', projectId);
+
+        const newRef = generateReferenceNumber();
+        const newQuoteId = await createQuote({
+          projectId,
+          quoteReference: newRef,
+          sellingCurrency: 'GBP',
+        });
+
+        if (newQuoteId) {
+          console.log('[QuoteForm] New quote created:', newQuoteId);
+          setQuoteData((prev) => ({
+            ...prev,
+            referenceNumber: newRef,
+            sellingCurrency: 'GBP',
+            rows: [emptyLineItem()],
+          }));
+          setActiveQuoteId(newQuoteId);
+
+          // Update URL to include the new quote ID (so refresh works)
+          router.replace(`/quote/${newQuoteId}`);
+          setIsInitialized(true);
+        } else {
+          console.error('[QuoteForm] Failed to create quote for project:', projectId);
+          isCreatingQuote.current = false; // Reset on failure to allow retry
+        }
+        // Note: Don't reset isCreatingQuote.current on success - leave it true to prevent any future attempts
+        return;
+      }
+
+      // Case 4: No identifiers - standalone mode, just initialize empty
+      console.log('[QuoteForm] Standalone mode, initializing empty');
+      setQuoteData((prev) => ({
+        ...prev,
+        referenceNumber: generateReferenceNumber(),
+        rows: [emptyLineItem()],
+      }));
+      setIsInitialized(true);
+    };
+
+    initQuote();
+  }, [quoteId, jobId, projectId, quoteLoading, supabaseQuote, supabaseLineItems, clientName, projectName, isInitialized, convertFromSupabase, createQuote, router]);
+
+  // Auto-save to Supabase when we have a quote identifier (quoteId, jobId, projectId, or activeQuoteId)
+  useEffect(() => {
+    // Check if we have any way to identify the quote
+    const hasQuoteIdentifier = !!(quoteId || activeQuoteId || jobId || projectId);
+
+    console.log('[QuoteForm] Auto-save useEffect triggered:', {
       jobId,
-      quoteLoading,
+      projectId,
+      quoteId,
+      activeQuoteId,
+      hasQuoteIdentifier,
       isInitialized,
-      hasSupabaseQuote: !!supabaseQuote,
+      hasUnsavedChanges,
       supabaseQuoteId: supabaseQuote?.id,
-      supabaseLineItemsCount: supabaseLineItems?.length || 0,
     });
 
-    if (jobId && !quoteLoading && !isInitialized) {
-      if (supabaseQuote && supabaseLineItems.length > 0) {
-        // Load from Supabase
-        console.log('[QuoteForm] Loading from Supabase:', {
-          quoteId: supabaseQuote.id,
-          quoteRef: supabaseQuote.quoteReference,
-          lineItemCount: supabaseLineItems.length,
-          lineItemTypes: supabaseLineItems.map(li => li.rowType),
-        });
-        const rows = convertFromSupabase(supabaseLineItems);
-        console.log('[QuoteForm] Converted rows:', {
-          count: rows.length,
-          types: rows.map(r => r.type),
-        });
-        setQuoteData((prev) => ({
-          ...prev,
-          clientName,
-          projectName,
-          referenceNumber: supabaseQuote.quoteReference,
-          sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
-          rows: rows.length > 0 ? rows : [emptyLineItem()],
-        }));
-        setActiveQuoteId(supabaseQuote.id);
-      } else if (supabaseQuote && supabaseLineItems.length === 0) {
-        // Quote exists but no line items
-        console.log('[QuoteForm] Quote exists but no line items:', {
-          quoteId: supabaseQuote.id,
-          quoteRef: supabaseQuote.quoteReference,
-        });
-        setQuoteData((prev) => ({
-          ...prev,
-          clientName,
-          projectName,
-          referenceNumber: supabaseQuote.quoteReference,
-          sellingCurrency: supabaseQuote.sellingCurrency as SellingCurrency,
-          rows: [emptyLineItem()],
-        }));
-        setActiveQuoteId(supabaseQuote.id);
-      } else {
-        // No existing quote - start fresh
-        console.log('[QuoteForm] No existing quote, starting fresh');
-        setQuoteData((prev) => ({
-          ...prev,
-          clientName,
-          projectName,
-          referenceNumber: generateReferenceNumber(),
-          rows: [emptyLineItem()],
-        }));
-      }
-      setIsInitialized(true);
+    if (!hasQuoteIdentifier || !isInitialized || !hasUnsavedChanges) {
+      console.log('[QuoteForm] Auto-save skipped:', {
+        reason: !hasQuoteIdentifier ? 'no quote identifier (quoteId, activeQuoteId, jobId, or projectId)' : !isInitialized ? 'not initialized' : 'no unsaved changes',
+      });
+      return;
     }
-  }, [jobId, quoteLoading, supabaseQuote, supabaseLineItems, clientName, projectName, isInitialized, convertFromSupabase]);
-
-  // Auto-save to Supabase when in job or project mode (debounced)
-  useEffect(() => {
-    if ((!jobId && !projectId) || !isInitialized || !hasUnsavedChanges) return;
 
     // Clear existing timeout
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
     }
 
+    console.log('[QuoteForm] Auto-save scheduled (2s debounce)');
+
     // Set new timeout for auto-save
     saveTimeoutRef.current = setTimeout(async () => {
+      console.log('[QuoteForm] ========== AUTO-SAVE STARTING ==========');
+      console.log('[QuoteForm] Auto-save triggered, quote state:', {
+        quoteId,
+        activeQuoteId,
+        supabaseQuoteId: supabaseQuote?.id,
+        hasQuote: !!(quoteId || activeQuoteId || supabaseQuote?.id),
+        lineItemCount: quoteData.rows?.length,
+      });
+
       setSaveStatus('saving');
 
       try {
         // Use existing quote ID from prop, state, or supabase query
         let currentQuoteId: string | null | undefined = quoteId || activeQuoteId || supabaseQuote?.id;
+        console.log('[QuoteForm] Current quote ID resolved to:', currentQuoteId);
 
         // Create quote if it doesn't exist and we have a jobId or projectId
         if (!currentQuoteId && (jobId || projectId)) {
+          console.log('[QuoteForm] No quote exists, creating new quote...');
           currentQuoteId = await createQuote({
             jobId: jobId || undefined,
             projectId: projectId || undefined,
             quoteReference: quoteData.referenceNumber,
             sellingCurrency: quoteData.sellingCurrency,
           });
+          console.log('[QuoteForm] Create quote result:', { newQuoteId: currentQuoteId });
           if (currentQuoteId) {
             setActiveQuoteId(currentQuoteId);
           }
@@ -1449,8 +1562,11 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
 
         if (currentQuoteId) {
           // Save line items
+          console.log('[QuoteForm] Saving line items to Supabase...');
           const supabaseItems = convertToSupabase(quoteData.rows, currentQuoteId);
-          await saveAllLineItems(currentQuoteId, supabaseItems as QuoteLineItem[]);
+          console.log('[QuoteForm] Converted items:', { count: supabaseItems.length });
+          const saveResult = await saveAllLineItems(currentQuoteId, supabaseItems as QuoteLineItem[]);
+          console.log('[QuoteForm] Save line items result:', { success: saveResult });
 
           // Calculate and update job totals (only if this is a job-level quote)
           if (jobId) {
@@ -1462,17 +1578,23 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
               return sum + (marginValue * item.quantity);
             }, 0);
 
+            console.log('[QuoteForm] Updating job totals:', { jobId, totalValue, totalProfit });
             await updateJobTotals(jobId, totalValue, totalProfit);
           }
 
+          console.log('[QuoteForm] ========== AUTO-SAVE COMPLETE ==========');
           setSaveStatus('saved');
           setHasUnsavedChanges(false);
 
           // Reset to idle after 2 seconds
           setTimeout(() => setSaveStatus('idle'), 2000);
+        } else {
+          console.error('[QuoteForm] ========== AUTO-SAVE FAILED ==========');
+          console.error('[QuoteForm] No quote ID available after creation attempt');
         }
       } catch (err) {
-        console.error('Auto-save error:', err);
+        console.error('[QuoteForm] ========== AUTO-SAVE ERROR ==========');
+        console.error('[QuoteForm] Auto-save error:', err);
         setSaveStatus('error');
       }
     }, 2000); // 2 second debounce
@@ -1486,7 +1608,8 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
 
   // Warn user before navigating away with unsaved changes
   useEffect(() => {
-    if ((!jobId && !projectId) || !hasUnsavedChanges) return;
+    const hasQuoteIdentifier = !!(quoteId || activeQuoteId || jobId || projectId);
+    if (!hasQuoteIdentifier || !hasUnsavedChanges) return;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -1496,7 +1619,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [jobId, projectId, hasUnsavedChanges]);
+  }, [quoteId, activeQuoteId, jobId, projectId, hasUnsavedChanges]);
 
   // Copy invoice address to delivery when checkbox is toggled
   useEffect(() => {
@@ -1591,8 +1714,8 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       return { ...prev, rows: updatedRows };
     });
 
-    // Trigger auto-save when in Supabase mode
-    if (jobId) {
+    // Trigger auto-save when we have a quote identifier
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1693,8 +1816,8 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
     if (projectId) {
       syncHeadingToJob(projectId, newHeading);
     }
-    // Trigger auto-save in Supabase mode
-    if (jobId) {
+    // Trigger auto-save when we have a quote identifier
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1704,7 +1827,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       ...prev,
       rows: [...prev.rows, emptySubheading()],
     }));
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1715,7 +1838,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       const newRows = [...prev.rows, newItem];
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1747,7 +1870,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       const newRows = [...prev.rows, ...newItems];
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1779,7 +1902,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       const newRows = [...prev.rows, ...newItems];
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1798,7 +1921,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
     if (projectId) {
       syncHeadingToJob(projectId, newHeading);
     }
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1813,7 +1936,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
     });
     setFocusRowId(newSubheading.id);
     setInsertMenuOpenFor(null);
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1828,7 +1951,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
     });
     setFocusRowId(newItem.id);
     setInsertMenuOpenFor(null);
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1840,7 +1963,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       ...prev,
       rows: propagateJobNumbers(prev.rows.filter((row) => row.id !== id)),
     }));
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1862,7 +1985,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
 
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1876,7 +1999,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       [rows[index], rows[newIndex]] = [rows[newIndex], rows[index]];
       return { ...prev, rows: propagateJobNumbers(rows) };
     });
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };
@@ -1887,7 +2010,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       const newRows = arrayMove(prev.rows, oldIndex, newIndex);
       return { ...prev, rows: propagateJobNumbers(newRows) };
     });
-    if (jobId) {
+    if (quoteId || activeQuoteId || jobId || projectId) {
       setHasUnsavedChanges(true);
     }
   };

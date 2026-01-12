@@ -121,8 +121,8 @@ export function QuickOrderModal({ isOpen, onClose }: QuickOrderModalProps) {
     resetForm();
     onClose();
 
-    // Navigate to the quote generator for this standalone job
-    router.push(`/quote/${jobId}?standalone=true&client=${encodeURIComponent(clientName.trim())}&subsidiary=${encodeURIComponent(subsidiary)}&currency=${currency}`);
+    // Navigate to the quote generator for this standalone job (use /quote/job/ route for job-based quotes)
+    router.push(`/quote/job/${jobId}?standalone=true&client=${encodeURIComponent(clientName.trim())}&subsidiary=${encodeURIComponent(subsidiary)}&currency=${currency}`);
   };
 
   const resetForm = () => {
