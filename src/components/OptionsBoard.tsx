@@ -165,8 +165,8 @@ export function OptionsBoard({ budgetId }: OptionsBoardProps) {
 
   const completionStatus = useMemo(() => getCompletionStatus(), [getCompletionStatus]);
 
-  // Group items by section
-  const itemsBySection = useMemo(() => {
+  // Group items by section and sort by section_sort_order
+  const sortedSections = useMemo(() => {
     const groups: Record<string, BudgetItemWithOptions[]> = {};
     budgetItems.forEach(item => {
       const sectionName = item.section_name || 'Uncategorized';
@@ -175,7 +175,13 @@ export function OptionsBoard({ budgetId }: OptionsBoardProps) {
       }
       groups[sectionName].push(item);
     });
-    return groups;
+
+    // Sort sections by the section_sort_order of their first item
+    return Object.entries(groups).sort(([, itemsA], [, itemsB]) => {
+      const sortOrderA = itemsA[0]?.section_sort_order ?? 0;
+      const sortOrderB = itemsB[0]?.section_sort_order ?? 0;
+      return sortOrderA - sortOrderB;
+    });
   }, [budgetItems]);
 
   const allPreferredSelected = completionStatus.complete === completionStatus.total && completionStatus.total > 0;
@@ -287,7 +293,7 @@ export function OptionsBoard({ budgetId }: OptionsBoardProps) {
       </div>
 
       {/* Items by Section */}
-      {Object.entries(itemsBySection).map(([sectionName, items]) => (
+      {sortedSections.map(([sectionName, items]) => (
         <div key={sectionName} className="mb-8">
           <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-500"></span>

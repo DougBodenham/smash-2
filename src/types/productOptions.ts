@@ -31,6 +31,7 @@ export interface BudgetItemWithOptions {
   id: string;
   section_id: string | null;
   section_name?: string;
+  section_sort_order?: number;
   typology_name: string;
   category: string | null;
   quantity: number;

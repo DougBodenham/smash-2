@@ -136,10 +136,11 @@ export function useOptionsBoard(budgetId: string | null) {
           silver_unit_price,
           gold_unit_price,
           sort_order,
-          budget_sections!inner(name)
+          budget_sections!inner(name, sort_order)
         `)
         .eq('budget_id', budgetId)
-        .order('sort_order');
+        .order('sort_order', { referencedTable: 'budget_sections', ascending: true })
+        .order('sort_order', { ascending: true });
 
       if (itemsError) {
         console.error('[useOptionsBoard] Step 3 FAILED - Budget items error:', {
@@ -191,7 +192,7 @@ export function useOptionsBoard(budgetId: string | null) {
         silver_unit_price: number | null;
         gold_unit_price: number | null;
         sort_order: number;
-        budget_sections?: { name: string };
+        budget_sections?: { name: string; sort_order: number };
       }) => {
         const itemOptions = (optionsData || []).filter(
           (o: ProductOption) => o.budget_item_id === item.id
@@ -206,6 +207,7 @@ export function useOptionsBoard(budgetId: string | null) {
           id: item.id,
           section_id: item.section_id,
           section_name: item.budget_sections?.name,
+          section_sort_order: item.budget_sections?.sort_order ?? 0,
           typology_name: item.typology_name,
           category: item.category,
           quantity: item.quantity || 1,
