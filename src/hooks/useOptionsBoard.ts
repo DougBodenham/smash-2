@@ -35,27 +35,43 @@ export function useOptionsBoard(budgetId: string | null) {
   // Load or create options board and all data
   const loadData = useCallback(async () => {
     if (!budgetId) {
+      console.log('[useOptionsBoard] No budgetId provided, skipping load');
       setLoading(false);
       return;
     }
 
+    console.log('[useOptionsBoard] ========== STARTING LOAD ==========');
+    console.log('[useOptionsBoard] budgetId:', budgetId);
     setLoading(true);
     setError(null);
 
     try {
-      // 1. Load budget info
-      console.log('[useOptionsBoard] Fetching budget...');
+      // Step 1: Fetch budget
+      console.log('[useOptionsBoard] Step 1: Fetching budget for id:', budgetId);
       const { data: budgetData, error: budgetError } = await db
         .from('budgets')
         .select('id, project_id, name, currency')
         .eq('id', budgetId)
         .single();
 
-      if (budgetError) throw budgetError;
+      if (budgetError) {
+        console.error('[useOptionsBoard] Step 1 FAILED - Budget error:', {
+          message: budgetError.message,
+          code: budgetError.code,
+          details: budgetError.details,
+          hint: budgetError.hint,
+        });
+        throw budgetError;
+      }
+      console.log('[useOptionsBoard] Step 1 SUCCESS - Budget:', {
+        id: budgetData?.id,
+        name: budgetData?.name,
+        currency: budgetData?.currency,
+      });
       setBudget(budgetData);
 
-      // 2. Load or create options board
-      console.log('[useOptionsBoard] Fetching/creating board...');
+      // Step 2: Fetch or create options board
+      console.log('[useOptionsBoard] Step 2: Fetching options board for budget_id:', budgetId);
       let boardData: ProductOptionsBoard;
 
       const { data: existingBoard, error: boardError } = await db
@@ -66,13 +82,21 @@ export function useOptionsBoard(budgetId: string | null) {
 
       if (boardError && boardError.code !== 'PGRST116') {
         // PGRST116 = no rows returned, which is fine
+        console.error('[useOptionsBoard] Step 2 FAILED - Board fetch error:', {
+          message: boardError.message,
+          code: boardError.code,
+          details: boardError.details,
+          hint: boardError.hint,
+        });
         throw boardError;
       }
 
       if (existingBoard) {
+        console.log('[useOptionsBoard] Step 2 SUCCESS - Found existing board:', existingBoard.id);
         boardData = existingBoard;
       } else {
         // Create new board
+        console.log('[useOptionsBoard] Step 2: No board found, creating new one...');
         const { data: newBoard, error: createError } = await db
           .from('product_options_boards')
           .insert({
@@ -83,14 +107,23 @@ export function useOptionsBoard(budgetId: string | null) {
           .select()
           .single();
 
-        if (createError) throw createError;
+        if (createError) {
+          console.error('[useOptionsBoard] Step 2 FAILED - Board create error:', {
+            message: createError.message,
+            code: createError.code,
+            details: createError.details,
+            hint: createError.hint,
+          });
+          throw createError;
+        }
+        console.log('[useOptionsBoard] Step 2 SUCCESS - Created new board:', newBoard.id);
         boardData = newBoard;
       }
 
       setBoard(boardData);
 
-      // 3. Load budget items with sections
-      console.log('[useOptionsBoard] Fetching budget items...');
+      // Step 3: Fetch budget items with sections
+      console.log('[useOptionsBoard] Step 3: Fetching budget items for budget_id:', budgetId);
       const { data: itemsData, error: itemsError } = await db
         .from('budget_items')
         .select(`
@@ -109,28 +142,45 @@ export function useOptionsBoard(budgetId: string | null) {
         .order('sort_order');
 
       if (itemsError) {
-        console.error('[useOptionsBoard] Budget items error:', itemsError);
+        console.error('[useOptionsBoard] Step 3 FAILED - Budget items error:', {
+          message: itemsError.message,
+          code: itemsError.code,
+          details: itemsError.details,
+          hint: itemsError.hint,
+        });
         throw itemsError;
       }
+      console.log('[useOptionsBoard] Step 3 SUCCESS - Items count:', itemsData?.length || 0);
 
       // Handle empty budget - no items yet
       if (!itemsData || itemsData.length === 0) {
-        console.log('[useOptionsBoard] No budget items found');
+        console.log('[useOptionsBoard] No budget items found - showing empty state');
         setBudgetItems([]);
         setLoading(false);
+        console.log('[useOptionsBoard] ========== LOAD COMPLETE (empty) ==========');
         return; // Exit early, nothing more to load
       }
 
-      // 4. Load product options for this board
-      console.log('[useOptionsBoard] Fetching options...');
+      // Step 4: Fetch product options for this board
+      console.log('[useOptionsBoard] Step 4: Fetching product options for board_id:', boardData.id);
       const { data: optionsData, error: optionsError } = await db
         .from('product_options')
         .select('*')
         .eq('board_id', boardData.id);
 
-      if (optionsError) throw optionsError;
+      if (optionsError) {
+        console.error('[useOptionsBoard] Step 4 FAILED - Product options error:', {
+          message: optionsError.message,
+          code: optionsError.code,
+          details: optionsError.details,
+          hint: optionsError.hint,
+        });
+        throw optionsError;
+      }
+      console.log('[useOptionsBoard] Step 4 SUCCESS - Options count:', optionsData?.length || 0);
 
-      // 5. Merge options into items
+      // Step 5: Merge options into items
+      console.log('[useOptionsBoard] Step 5: Merging data...');
       const mergedItems: BudgetItemWithOptions[] = (itemsData || []).map((item: {
         id: string;
         section_id: string | null;
@@ -172,15 +222,19 @@ export function useOptionsBoard(budgetId: string | null) {
         };
       });
 
+      console.log('[useOptionsBoard] Step 5 SUCCESS - Merged items count:', mergedItems.length);
       setBudgetItems(mergedItems);
+      console.log('[useOptionsBoard] ========== LOAD COMPLETE (success) ==========');
+
     } catch (err: unknown) {
       const error = err as { message?: string; code?: string; details?: string; hint?: string };
-      console.error('Error loading options board:', {
+      console.error('[useOptionsBoard] ========== CAUGHT ERROR ==========');
+      console.error('[useOptionsBoard] Error details:', {
         message: error?.message,
         code: error?.code,
         details: error?.details,
         hint: error?.hint,
-        error: err
+        fullError: err,
       });
       setError(error?.message || 'Failed to load options board');
     } finally {

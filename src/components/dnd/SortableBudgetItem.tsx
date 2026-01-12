@@ -10,11 +10,18 @@ interface SortableBudgetItemProps {
   disabled?: boolean;
 }
 
+interface SortableBudgetItemInternalProps extends SortableBudgetItemProps {
+  sectionId?: string;
+  gridColumns?: string;
+}
+
 export function SortableBudgetItem({
   id,
   children,
   disabled = false,
-}: SortableBudgetItemProps) {
+  sectionId,
+  gridColumns,
+}: SortableBudgetItemInternalProps) {
   const {
     attributes,
     listeners,
@@ -22,23 +29,35 @@ export function SortableBudgetItem({
     transform,
     transition,
     isDragging,
-    over,
-  } = useSortable({ id, disabled });
+  } = useSortable({
+    id,
+    disabled,
+    data: {
+      type: 'item',
+      sectionId,
+    },
+  });
 
-  const style: React.CSSProperties = {
+  // Row wrapper that CAN be transformed (not using display: contents)
+  const rowStyle: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.4 : 1,
+    opacity: isDragging ? 0.5 : 1,
     position: 'relative' as const,
-    zIndex: isDragging ? 1 : 0,
+    zIndex: isDragging ? 100 : 0,
     backgroundColor: isDragging ? '#f0fdf4' : undefined,
+    // Each row is its own grid with matching columns
+    display: 'grid',
+    gridTemplateColumns: gridColumns || 'subgrid',
+    // Span all columns when in parent grid
+    gridColumn: '1 / -1',
   };
 
   return (
-    <tr
+    <div
       ref={setNodeRef}
-      style={style}
-      className="group hover:bg-gray-50 border-b border-gray-100"
+      style={rowStyle}
+      className={`budget-row group hover:bg-gray-50 ${isDragging ? 'ring-2 ring-green-400 rounded' : ''}`}
       {...attributes}
     >
       {React.Children.map(children, (child, index) => {
@@ -51,7 +70,7 @@ export function SortableBudgetItem({
         }
         return child;
       })}
-    </tr>
+    </div>
   );
 }
 
@@ -68,7 +87,7 @@ export function BudgetItemDragHandle({
   onDelete: () => void;
 }) {
   return (
-    <td className="px-2 py-2 w-10">
+    <div className="px-2 py-2 border-b border-gray-100 flex items-center">
       <div className="flex items-center gap-1">
         {/* Drag Handle */}
         <div
@@ -111,6 +130,6 @@ export function BudgetItemDragHandle({
           </button>
         </div>
       </div>
-    </td>
+    </div>
   );
 }

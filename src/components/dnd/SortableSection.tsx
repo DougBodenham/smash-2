@@ -22,7 +22,13 @@ export function SortableSection({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id, disabled });
+  } = useSortable({
+    id,
+    disabled,
+    data: {
+      type: 'section',
+    },
+  });
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
