@@ -254,6 +254,13 @@ export function useOptionsBoard(budgetId: string | null) {
   ) => {
     if (!board) return;
 
+    console.log('[useOptionsBoard] Updating product option:', {
+      boardId: board.id,
+      budgetItemId,
+      priceTier,
+      data,
+    });
+
     setSaving(true);
     try {
       // Check if option exists
@@ -301,6 +308,7 @@ export function useOptionsBoard(budgetId: string | null) {
           product_name: data.product_name ?? item.options[priceTier]?.product_name ?? null,
           manufacturer: data.manufacturer ?? item.options[priceTier]?.manufacturer ?? null,
           range_name: data.range_name ?? item.options[priceTier]?.range_name ?? null,
+          description: data.description ?? item.options[priceTier]?.description ?? null,
           unit_price: data.unit_price ?? item.options[priceTier]?.unit_price ?? null,
           image_url: data.image_url ?? item.options[priceTier]?.image_url ?? null,
           is_preferred: data.is_preferred ?? item.options[priceTier]?.is_preferred ?? false,
@@ -317,7 +325,13 @@ export function useOptionsBoard(budgetId: string | null) {
         };
       }));
     } catch (err) {
-      console.error('Error updating product option:', err);
+      console.error('[useOptionsBoard] Error updating product option:', {
+        error: err,
+        message: err instanceof Error ? err.message : 'Unknown error',
+        details: (err as { details?: string })?.details,
+        hint: (err as { hint?: string })?.hint,
+        code: (err as { code?: string })?.code,
+      });
       setError(err instanceof Error ? err.message : 'Failed to update option');
     } finally {
       setSaving(false);
@@ -385,6 +399,7 @@ export function useOptionsBoard(budgetId: string | null) {
                 product_name: null,
                 manufacturer: null,
                 range_name: null,
+                description: null,
                 unit_price: null,
                 image_url: null,
                 sort_order: 0,

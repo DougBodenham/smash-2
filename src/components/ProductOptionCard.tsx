@@ -3,6 +3,8 @@
 import { useState, useRef } from 'react';
 import Image from 'next/image';
 import type { ProductOption, PriceTier, ProductOptionInput } from '@/types/productOptions';
+import { ProductGalleryModal } from './ProductGalleryModal';
+import type { CenshareProduct } from './ProductCard';
 
 interface ProductOptionCardProps {
   option: ProductOption | undefined;
@@ -10,6 +12,7 @@ interface ProductOptionCardProps {
   priceTier: PriceTier;
   isPreferred: boolean;
   currency?: string;
+  category?: string | null; // Budget item category for filtering gallery
   onUpdate: (data: ProductOptionInput) => void;
   onSetPreferred: () => void;
   onUploadImage: (file: File) => void;
@@ -34,6 +37,7 @@ export function ProductOptionCard({
   priceTier,
   isPreferred,
   currency = 'GBP',
+  category,
   onUpdate,
   onSetPreferred,
   onUploadImage,
@@ -41,10 +45,12 @@ export function ProductOptionCard({
 }: ProductOptionCardProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const [localValues, setLocalValues] = useState({
     product_name: option?.product_name || '',
     manufacturer: option?.manufacturer || '',
     range_name: option?.range_name || '',
+    description: option?.description || '',
     unit_price: option?.unit_price?.toString() || '',
   });
 
@@ -73,6 +79,37 @@ export function ProductOptionCard({
     }
   };
 
+  const handleProductSelect = (product: CenshareProduct) => {
+    // Update local values
+    setLocalValues({
+      product_name: product.item_name || '',
+      manufacturer: product.brand || '',
+      range_name: product.product_range || '',
+      description: product.description || '',
+      unit_price: product.list_price_gbp?.toString() || '',
+    });
+    // Update parent with all fields
+    onUpdate({
+      product_name: product.item_name,
+      manufacturer: product.brand,
+      range_name: product.product_range,
+      description: product.description,
+      unit_price: product.list_price_gbp,
+      image_url: product.image_1_url,
+    });
+    setGalleryOpen(false);
+  };
+
+  const handleImageAreaClick = () => {
+    if (readOnly) return;
+    // If no product selected yet, open gallery; otherwise open file picker
+    if (!option?.product_name && !localValues.product_name) {
+      setGalleryOpen(true);
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
+
   const priceVariance = option?.unit_price && targetPrice
     ? option.unit_price - targetPrice
     : null;
@@ -86,7 +123,7 @@ export function ProductOptionCard({
       {/* Image Area */}
       <div
         className="relative w-full aspect-square bg-white rounded-lg border border-gray-200 mb-3 overflow-hidden cursor-pointer group"
-        onClick={() => !readOnly && fileInputRef.current?.click()}
+        onClick={handleImageAreaClick}
       >
         <input
           ref={fileInputRef}
@@ -114,9 +151,9 @@ export function ProductOptionCard({
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400">
             <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" />
             </svg>
-            {!readOnly && <span className="text-xs">Click to upload</span>}
+            {!readOnly && <span className="text-xs text-center">Click to browse<br />products</span>}
           </div>
         )}
       </div>
@@ -131,6 +168,11 @@ export function ProductOptionCard({
             <p className="text-xs text-gray-500 truncate">
               {option?.manufacturer}{option?.range_name ? ` - ${option.range_name}` : ''}
             </p>
+            {option?.description && (
+              <p className="text-xs text-gray-400 line-clamp-2" title={option.description}>
+                {option.description}
+              </p>
+            )}
             {option?.unit_price && (
               <p className="font-semibold text-gray-900">
                 {currencySymbol}{option.unit_price.toLocaleString()}
@@ -165,6 +207,14 @@ export function ProductOptionCard({
                 className="w-1/2 px-2 py-1.5 text-xs border border-gray-200 rounded focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
               />
             </div>
+            <textarea
+              value={localValues.description}
+              onChange={(e) => setLocalValues(prev => ({ ...prev, description: e.target.value }))}
+              onBlur={() => handleBlur('description')}
+              placeholder="Description (optional)"
+              rows={2}
+              className="w-full px-2 py-1.5 text-xs border border-gray-200 rounded focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
+            />
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500 text-sm">
@@ -204,22 +254,22 @@ export function ProductOptionCard({
           <div className="flex gap-1">
             <button
               type="button"
-              className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded"
-              title="Search products (coming soon)"
-              disabled
+              onClick={() => setGalleryOpen(true)}
+              className="p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded"
+              title="Browse product catalogue"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
             </button>
             <button
               type="button"
-              className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded"
-              title="Cycle alternatives (coming soon)"
-              disabled
+              onClick={() => fileInputRef.current?.click()}
+              className="p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded"
+              title="Upload custom image"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
             </button>
           </div>
@@ -258,6 +308,14 @@ export function ProductOptionCard({
           </span>
         </div>
       )}
+
+      {/* Product Gallery Modal */}
+      <ProductGalleryModal
+        isOpen={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        onSelect={handleProductSelect}
+        initialCategory={category || undefined}
+      />
     </div>
   );
 }

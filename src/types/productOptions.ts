@@ -19,6 +19,7 @@ export interface ProductOption {
   product_name: string | null;
   manufacturer: string | null;
   range_name: string | null;
+  description: string | null;
   unit_price: number | null;
   image_url: string | null;
   is_preferred: boolean;
@@ -56,6 +57,7 @@ export interface ProductOptionInput {
   product_name?: string | null;
   manufacturer?: string | null;
   range_name?: string | null;
+  description?: string | null;
   unit_price?: number | null;
   image_url?: string | null;
   is_preferred?: boolean;

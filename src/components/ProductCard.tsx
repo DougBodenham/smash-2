@@ -8,6 +8,7 @@ export interface CenshareProduct {
   supplier: string | null;
   brand: string | null;
   item_name: string | null;
+  description: string | null;
   tfp_product_code: string | null;
   supplier_product_code: string | null;
   product_category: string | null;

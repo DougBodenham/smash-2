@@ -68,6 +68,7 @@ function OptionsRow({
             priceTier="bronze"
             isPreferred={item.preferredTier === 'bronze'}
             currency={currency}
+            category={item.category}
             onUpdate={(data) => onUpdate(item.id, 'bronze', data)}
             onSetPreferred={() => onSetPreferred(item.id, 'bronze')}
             onUploadImage={(file) => onUploadImage(item.id, 'bronze', file)}
@@ -88,6 +89,7 @@ function OptionsRow({
             priceTier="silver"
             isPreferred={item.preferredTier === 'silver'}
             currency={currency}
+            category={item.category}
             onUpdate={(data) => onUpdate(item.id, 'silver', data)}
             onSetPreferred={() => onSetPreferred(item.id, 'silver')}
             onUploadImage={(file) => onUploadImage(item.id, 'silver', file)}
@@ -108,6 +110,7 @@ function OptionsRow({
             priceTier="gold"
             isPreferred={item.preferredTier === 'gold'}
             currency={currency}
+            category={item.category}
             onUpdate={(data) => onUpdate(item.id, 'gold', data)}
             onSetPreferred={() => onSetPreferred(item.id, 'gold')}
             onUploadImage={(file) => onUploadImage(item.id, 'gold', file)}
