@@ -53,9 +53,9 @@ function OptionsRow({
       </div>
 
       {/* Options Grid */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-4 gap-4 items-stretch">
         {/* Bronze Option */}
-        <div>
+        <div className="flex flex-col">
           <div className="text-xs font-semibold text-amber-700 mb-2 flex items-center justify-between">
             <span>OPTION 01 - BRONZE</span>
             {item.bronze_unit_price && (
@@ -76,7 +76,7 @@ function OptionsRow({
         </div>
 
         {/* Silver Option */}
-        <div>
+        <div className="flex flex-col">
           <div className="text-xs font-semibold text-gray-600 mb-2 flex items-center justify-between">
             <span>OPTION 02 - SILVER</span>
             {item.silver_unit_price && (
@@ -97,7 +97,7 @@ function OptionsRow({
         </div>
 
         {/* Gold Option */}
-        <div>
+        <div className="flex flex-col">
           <div className="text-xs font-semibold text-yellow-700 mb-2 flex items-center justify-between">
             <span>OPTION 03 - GOLD</span>
             {item.gold_unit_price && (
@@ -118,24 +118,26 @@ function OptionsRow({
         </div>
 
         {/* Preferred Option Display */}
-        <div>
+        <div className="flex flex-col">
           <div className="text-xs font-semibold text-green-700 mb-2">
             PREFERRED OPTION
           </div>
           {preferredOption && item.preferredTier ? (
-            <ProductOptionCard
-              option={preferredOption}
-              targetPrice={item[`${item.preferredTier}_unit_price` as keyof typeof item] as number | null}
-              priceTier={item.preferredTier}
-              isPreferred={true}
-              currency={currency}
-              onUpdate={() => {}}
-              onSetPreferred={() => {}}
-              onUploadImage={() => {}}
-              readOnly
-            />
+            <div className="flex-1 flex flex-col">
+              <ProductOptionCard
+                option={preferredOption}
+                targetPrice={item[`${item.preferredTier}_unit_price` as keyof typeof item] as number | null}
+                priceTier={item.preferredTier}
+                isPreferred={true}
+                currency={currency}
+                onUpdate={() => {}}
+                onSetPreferred={() => {}}
+                onUploadImage={() => {}}
+                readOnly
+              />
+            </div>
           ) : (
-            <div className="rounded-lg border-2 border-dashed border-gray-300 p-6 h-full min-h-[300px] flex flex-col items-center justify-center text-gray-400">
+            <div className="flex-1 rounded-lg border-2 border-dashed border-gray-300 p-6 flex flex-col items-center justify-center text-gray-400">
               <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>

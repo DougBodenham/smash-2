@@ -116,7 +116,7 @@ export function ProductOptionCard({
 
   return (
     <div
-      className={`rounded-lg border-2 ${
+      className={`h-full rounded-lg border-2 ${
         isPreferred ? 'border-green-500 ring-2 ring-green-200' : colors.border
       } ${colors.bg} p-3 transition-all hover:shadow-md`}
     >

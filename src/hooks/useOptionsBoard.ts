@@ -78,54 +78,55 @@ export function useOptionsBoard(budgetId: string | null) {
         currency: budgetData.currency,
       });
 
-      // Step 2: Fetch or create options board
-      console.log('[useOptionsBoard] Step 2: Fetching options board for budget_id:', budgetId);
+      // Step 2: Fetch or create options board using upsert to handle race conditions
+      console.log('[useOptionsBoard] Step 2: Fetching/creating options board for budget_id:', budgetId);
       let boardData: ProductOptionsBoard;
 
-      const { data: existingBoard, error: boardError } = await db
+      // Use upsert to handle both create and "already exists" cases
+      const { data: upsertedBoard, error: upsertError } = await db
         .from('product_options_boards')
-        .select('*')
-        .eq('budget_id', budgetId)
+        .upsert({
+          budget_id: budgetId,
+          name: `${budgetData.name} - Product Options`,
+          status: 'draft',
+        }, {
+          onConflict: 'budget_id',
+          ignoreDuplicates: false, // Update if exists
+        })
+        .select()
         .single();
 
-      if (boardError && boardError.code !== 'PGRST116') {
-        // PGRST116 = no rows returned, which is fine
-        console.error('[useOptionsBoard] Step 2 FAILED - Board fetch error:', {
-          message: boardError.message,
-          code: boardError.code,
-          details: boardError.details,
-          hint: boardError.hint,
+      if (upsertError) {
+        console.error('[useOptionsBoard] Step 2 FAILED - Board upsert error:', {
+          message: upsertError.message,
+          code: upsertError.code,
+          details: upsertError.details,
+          hint: upsertError.hint,
+          fullError: JSON.stringify(upsertError),
         });
-        throw boardError;
-      }
-
-      if (existingBoard) {
-        console.log('[useOptionsBoard] Step 2 SUCCESS - Found existing board:', existingBoard.id);
-        boardData = existingBoard;
-      } else {
-        // Create new board
-        console.log('[useOptionsBoard] Step 2: No board found, creating new one...');
-        const { data: newBoard, error: createError } = await db
+        // If upsert fails, try a simple select as fallback (board may exist but RLS blocks upsert)
+        console.log('[useOptionsBoard] Step 2: Upsert failed, trying select fallback...');
+        const { data: existingBoard, error: selectError } = await db
           .from('product_options_boards')
-          .insert({
-            budget_id: budgetId,
-            name: `${budgetData.name} - Product Options`,
-            status: 'draft',
-          })
-          .select()
-          .single();
+          .select('*')
+          .eq('budget_id', budgetId)
+          .maybeSingle();
 
-        if (createError) {
-          console.error('[useOptionsBoard] Step 2 FAILED - Board create error:', {
-            message: createError.message,
-            code: createError.code,
-            details: createError.details,
-            hint: createError.hint,
+        if (selectError || !existingBoard) {
+          console.error('[useOptionsBoard] Step 2 FAILED - Fallback select also failed:', {
+            selectError,
+            existingBoard,
           });
-          throw createError;
+          throw upsertError;
         }
-        console.log('[useOptionsBoard] Step 2 SUCCESS - Created new board:', newBoard.id);
-        boardData = newBoard;
+        console.log('[useOptionsBoard] Step 2 SUCCESS - Found existing board via fallback:', existingBoard.id);
+        boardData = existingBoard;
+      } else if (!upsertedBoard) {
+        console.error('[useOptionsBoard] Step 2 FAILED - No board returned after upsert');
+        throw new Error('Failed to create options board - no data returned');
+      } else {
+        console.log('[useOptionsBoard] Step 2 SUCCESS - Board ready:', upsertedBoard.id);
+        boardData = upsertedBoard;
       }
 
       setBoard(boardData);
