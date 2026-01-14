@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { pdf } from '@react-pdf/renderer';
 import { QuoteData, QuoteRow, HeadingRow, SubheadingRow, LineItemRow, Address, TFPContact, PurchasingCurrency, SellingCurrency, TFPSubsidiary, OpsAdminPercent } from '@/types/quote';
 import { QuotePDF } from './pdf/QuotePDF';
@@ -1175,25 +1175,41 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
   // Scene generator state
   const [contextImageUploadSubheading, setContextImageUploadSubheading] = useState<SubheadingRow | null>(null);
   const [generateSceneSubheading, setGenerateSceneSubheading] = useState<SubheadingRow | null>(null);
-  const [showIntercompanyColumns, setShowIntercompanyColumns] = useState(() => {
-    // Load preference from localStorage
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('smash_show_intercompany') === 'true';
-    }
-    return false;
-  });
-  const [showIntrastatColumns, setShowIntrastatColumns] = useState(() => {
-    // Load preference from localStorage
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('smash_show_intrastat') === 'true';
-    }
-    return false;
-  });
+  // Initialize with false for SSR, then load from localStorage in useEffect
+  const [showIntercompanyColumns, setShowIntercompanyColumns] = useState(false);
+  const [showIntrastatColumns, setShowIntrastatColumns] = useState(false);
+
+  // Load column visibility preferences from localStorage after hydration
+  useEffect(() => {
+    setShowIntercompanyColumns(localStorage.getItem('smash_show_intercompany') === 'true');
+    setShowIntrastatColumns(localStorage.getItem('smash_show_intrastat') === 'true');
+  }, []);
 
   // Track if we have unsaved changes
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isCreatingQuote = useRef(false);
+
+  // Filter state for line items
+  const [filters, setFilters] = useState<{
+    vendor: string | null;
+    category: string | null;
+    jobNumber: string | null;
+    currencies: string[];
+    opsAdminType: number | null;
+  }>({
+    vendor: null,
+    category: null,
+    jobNumber: null,
+    currencies: [],
+    opsAdminType: null,
+  });
+
+  // Sort state for line items
+  const [sortConfig, setSortConfig] = useState<{
+    field: string | null;
+    direction: 'asc' | 'desc';
+  }>({ field: null, direction: 'asc' });
 
   // Convert Supabase line items to QuoteRow format
   const convertFromSupabase = useCallback((items: typeof supabaseLineItems): QuoteRow[] => {
@@ -2117,6 +2133,148 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
       .reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   };
 
+  // Get unique filter options from current line items
+  const filterOptions = useMemo(() => {
+    const lineItems = quoteData.rows.filter((r): r is LineItemRow => r.type === 'lineItem');
+    return {
+      vendors: [...new Set(lineItems.map(r => r.vendor).filter(Boolean))].sort(),
+      categories: [...new Set(lineItems.map(r => r.category).filter(Boolean))].sort(),
+      jobNumbers: [...new Set(lineItems.map(r => r.jobNumber).filter(Boolean))].sort(),
+    };
+  }, [quoteData.rows]);
+
+  // Check if any filters are active
+  const hasActiveFilters = useMemo(() => {
+    return (
+      filters.vendor !== null ||
+      filters.category !== null ||
+      filters.jobNumber !== null ||
+      filters.currencies.length > 0 ||
+      filters.opsAdminType !== null
+    );
+  }, [filters]);
+
+  // Get all line items (unfiltered)
+  const allLineItems = useMemo(() => {
+    return quoteData.rows.filter((row): row is LineItemRow => row.type === 'lineItem');
+  }, [quoteData.rows]);
+
+  // Apply filters to get filtered line items
+  const filteredLineItems = useMemo(() => {
+    if (!hasActiveFilters) return allLineItems;
+
+    return allLineItems.filter(row => {
+      if (filters.vendor && row.vendor !== filters.vendor) return false;
+      if (filters.category && row.category !== filters.category) return false;
+      if (filters.jobNumber && row.jobNumber !== filters.jobNumber) return false;
+      if (filters.currencies.length > 0 && !filters.currencies.includes(row.purchasingCurrency)) return false;
+      if (filters.opsAdminType !== null && row.opsAdminPercent !== filters.opsAdminType) return false;
+      return true;
+    });
+  }, [allLineItems, filters, hasActiveFilters]);
+
+  // Get IDs of filtered line items for visibility checks
+  const filteredLineItemIds = useMemo(() => {
+    return new Set(filteredLineItems.map(item => item.id));
+  }, [filteredLineItems]);
+
+  // Sort filtered rows
+  const sortedFilteredLineItems = useMemo(() => {
+    if (!sortConfig.field) return filteredLineItems;
+
+    return [...filteredLineItems].sort((a, b) => {
+      const field = sortConfig.field as keyof LineItemRow;
+      let aVal: string | number | boolean | undefined = a[field];
+      let bVal: string | number | boolean | undefined = b[field];
+
+      // Special handling for vendor field - use display name for sorting
+      if (field === 'vendor') {
+        aVal = getVendorDisplayName(String(aVal || ''));
+        bVal = getVendorDisplayName(String(bVal || ''));
+      }
+
+      // Handle null/undefined/empty
+      if (!aVal && !bVal) return 0;
+      if (!aVal) return 1;
+      if (!bVal) return -1;
+
+      let compare: number;
+      if (typeof aVal === 'number' && typeof bVal === 'number') {
+        compare = aVal - bVal;
+      } else {
+        compare = String(aVal).localeCompare(String(bVal));
+      }
+
+      return sortConfig.direction === 'asc' ? compare : -compare;
+    });
+  }, [filteredLineItems, sortConfig]);
+
+  // Handle column header click for sorting
+  const handleSort = (field: string) => {
+    setSortConfig(prev => ({
+      field,
+      direction: prev.field === field && prev.direction === 'asc' ? 'desc' : 'asc',
+    }));
+  };
+
+  // Clear all filters
+  const clearFilters = () => {
+    setFilters({
+      vendor: null,
+      category: null,
+      jobNumber: null,
+      currencies: [],
+      opsAdminType: null,
+    });
+    setSortConfig({ field: null, direction: 'asc' });
+  };
+
+  // Calculate summary financials for a given set of line items
+  const calculateSummaryForItems = (lineItems: LineItemRow[]) => {
+    // Total Revenue (client-facing price in selling currency)
+    const totalRevenue = lineItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+
+    // Total Cost (net cost + delivery costs in selling currency)
+    const totalCost = lineItems.reduce((sum, item) => {
+      const unitNetCostSelling = calculateNetCostSelling(item.listPrice, item.discount, item.exchangeRate);
+      const totalItemCostSelling = unitNetCostSelling * item.quantity;
+      const deliverySelling = calculateDeliveryCostSelling(item.supplierDeliveryCost, item.exchangeRate);
+      return sum + totalItemCostSelling + deliverySelling;
+    }, 0);
+
+    // Total Margin (before GPA) in selling currency
+    const totalMargin = totalRevenue - totalCost;
+
+    // Overall Margin % (before GPA)
+    const overallMarginPercent = totalRevenue > 0 ? (totalMargin / totalRevenue) * 100 : 0;
+
+    // Total GPA (rebate on net cost) in selling currency
+    const totalGPA = lineItems.reduce((sum, item) => {
+      const netPrice = calculateNetPrice(item.listPrice, item.discount);
+      const itemNetCostSelling = netPrice * item.quantity * item.exchangeRate;
+      return sum + (itemNetCostSelling * (item.gpa / 100));
+    }, 0);
+
+    // Total Ops Admin Cost: Unit Price × Quantity × (Ops % / 100)
+    const totalOpsAdmin = lineItems.reduce((sum, item) => {
+      return sum + (item.unitPrice * item.quantity * (item.opsAdminPercent / 100));
+    }, 0);
+
+    // Total True Profit (margin + GPA) in selling currency
+    const totalTrueProfit = totalMargin + totalGPA;
+
+    // True Margin % (including GPA)
+    const trueMarginPercent = totalRevenue > 0 ? (totalTrueProfit / totalRevenue) * 100 : 0;
+
+    return { totalRevenue, totalCost, totalMargin, overallMarginPercent, totalGPA, totalOpsAdmin, totalTrueProfit, trueMarginPercent };
+  };
+
+  // Filtered summary (only when filters are active)
+  const filteredSummary = useMemo(() => {
+    if (!hasActiveFilters) return null;
+    return calculateSummaryForItems(filteredLineItems);
+  }, [filteredLineItems, hasActiveFilters]);
+
   // Calculate summary financials for internal view (all in selling currency)
   const calculateSummaryFinancials = () => {
     const lineItems = quoteData.rows.filter((row): row is LineItemRow => row.type === 'lineItem');
@@ -2691,6 +2849,59 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
         </div>
       </div>
 
+      {/* Filtered Summary Bar - Only shown when filters are active */}
+      {hasActiveFilters && filteredSummary && (
+        <div className="bg-blue-50 rounded-lg shadow-sm border border-blue-200 p-4 mb-6">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2 pr-4 border-r border-blue-300">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-blue-600" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M3 3a1 1 0 011-1h12a1 1 0 011 1v3a1 1 0 01-.293.707L12 11.414V15a1 1 0 01-.293.707l-2 2A1 1 0 018 17v-5.586L3.293 6.707A1 1 0 013 6V3z" clipRule="evenodd" />
+              </svg>
+              <span className="text-sm font-semibold text-blue-700">
+                Filtered: {filteredLineItems.length} of {allLineItems.length} items
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Revenue</span>
+              <span className="text-lg font-semibold" style={{ color: '#285742' }}>{sellCurrencySymbol}{filteredSummary.totalRevenue.toFixed(2)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Cost</span>
+              <span className="text-lg font-semibold" style={{ color: '#92400e' }}>{sellCurrencySymbol}{filteredSummary.totalCost.toFixed(2)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin</span>
+              <span className="text-lg font-semibold" style={{ color: filteredSummary.totalMargin >= 0 ? '#285742' : '#dc2626' }}>
+                {sellCurrencySymbol}{filteredSummary.totalMargin.toFixed(2)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 px-2 py-1 rounded" style={{ backgroundColor: filteredSummary.overallMarginPercent >= 20 ? '#dcfce7' : filteredSummary.overallMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>Margin %</span>
+              <span className="text-lg font-bold" style={{ color: filteredSummary.overallMarginPercent >= 20 ? '#166534' : filteredSummary.overallMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>
+                {filteredSummary.overallMarginPercent.toFixed(1)}%
+              </span>
+            </div>
+            <div className="border-l border-blue-300 h-8 mx-2"></div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>GPA</span>
+              <span className="text-lg font-semibold" style={{ color: '#7c3aed' }}>{sellCurrencySymbol}{filteredSummary.totalGPA.toFixed(2)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>True Profit</span>
+              <span className="text-lg font-semibold" style={{ color: filteredSummary.totalTrueProfit >= 0 ? '#166534' : '#dc2626' }}>
+                {sellCurrencySymbol}{filteredSummary.totalTrueProfit.toFixed(2)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 px-2 py-1 rounded" style={{ backgroundColor: filteredSummary.trueMarginPercent >= 20 ? '#dcfce7' : filteredSummary.trueMarginPercent >= 10 ? '#fef3c7' : '#fee2e2' }}>
+              <span className="text-xs uppercase tracking-wide font-medium" style={{ color: '#6b7280' }}>True %</span>
+              <span className="text-lg font-bold" style={{ color: filteredSummary.trueMarginPercent >= 20 ? '#166534' : filteredSummary.trueMarginPercent >= 10 ? '#92400e' : '#dc2626' }}>
+                {filteredSummary.trueMarginPercent.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quote Items Card */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
         <div className="flex justify-between items-center mb-4">
@@ -2864,6 +3075,111 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
           </div>
         </div>
 
+        {/* Filter Bar */}
+        <div className="flex flex-wrap items-center gap-3 py-3 px-1 mb-4 border-b border-gray-200">
+          <div className="flex items-center gap-1.5 text-gray-500">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M3 3a1 1 0 011-1h12a1 1 0 011 1v3a1 1 0 01-.293.707L12 11.414V15a1 1 0 01-.293.707l-2 2A1 1 0 018 17v-5.586L3.293 6.707A1 1 0 013 6V3z" clipRule="evenodd" />
+            </svg>
+            <span className="text-xs font-medium">Filter:</span>
+          </div>
+
+          {/* Vendor filter */}
+          <select
+            value={filters.vendor || ''}
+            onChange={(e) => setFilters(prev => ({ ...prev, vendor: e.target.value || null }))}
+            className="px-2 py-1 text-sm border border-gray-300 rounded-md bg-white min-w-[140px]"
+          >
+            <option value="">All Vendors</option>
+            {filterOptions.vendors.map(v => (
+              <option key={v} value={v}>{getVendorDisplayName(v)}</option>
+            ))}
+          </select>
+
+          {/* Category filter */}
+          <select
+            value={filters.category || ''}
+            onChange={(e) => setFilters(prev => ({ ...prev, category: e.target.value || null }))}
+            className="px-2 py-1 text-sm border border-gray-300 rounded-md bg-white min-w-[160px]"
+          >
+            <option value="">All Categories</option>
+            {filterOptions.categories.map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+
+          {/* Job Number filter */}
+          <select
+            value={filters.jobNumber || ''}
+            onChange={(e) => setFilters(prev => ({ ...prev, jobNumber: e.target.value || null }))}
+            className="px-2 py-1 text-sm border border-gray-300 rounded-md bg-white min-w-[120px]"
+          >
+            <option value="">All Jobs</option>
+            {filterOptions.jobNumbers.map(j => (
+              <option key={j} value={j}>{j}</option>
+            ))}
+          </select>
+
+          {/* Currency chips */}
+          <div className="flex items-center gap-1">
+            {(['GBP', 'USD', 'EUR', 'INR'] as const).map(currency => (
+              <button
+                key={currency}
+                type="button"
+                onClick={() => {
+                  setFilters(prev => ({
+                    ...prev,
+                    currencies: prev.currencies.includes(currency)
+                      ? prev.currencies.filter(c => c !== currency)
+                      : [...prev.currencies, currency]
+                  }));
+                }}
+                className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${
+                  filters.currencies.includes(currency)
+                    ? 'bg-blue-100 text-blue-700 border border-blue-300'
+                    : 'bg-gray-100 text-gray-600 border border-gray-200 hover:bg-gray-200'
+                }`}
+              >
+                {currency}
+              </button>
+            ))}
+          </div>
+
+          {/* Ops Admin filter */}
+          <select
+            value={filters.opsAdminType === null ? '' : filters.opsAdminType}
+            onChange={(e) => setFilters(prev => ({ ...prev, opsAdminType: e.target.value === '' ? null : Number(e.target.value) }))}
+            className="px-2 py-1 text-sm border border-gray-300 rounded-md bg-white min-w-[130px]"
+          >
+            <option value="">All Ops Admin</option>
+            <option value="4">4% (Warehouse)</option>
+            <option value="2">2% (Direct)</option>
+            <option value="0">0% (Non-product)</option>
+          </select>
+
+          {/* Clear filters button */}
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="px-2 py-1 text-xs font-medium text-red-600 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 transition-colors flex items-center gap-1"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+              </svg>
+              Clear
+            </button>
+          )}
+
+          {/* Sort indicator */}
+          {sortConfig.field && (
+            <div className="flex items-center gap-1 ml-2 px-2 py-1 bg-gray-100 rounded-md text-xs text-gray-600">
+              <span>Sorted by: {sortConfig.field}</span>
+              <span className="font-medium">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+            </div>
+          )}
+        </div>
+
         <div className="overflow-x-auto -mx-4 sm:-mx-6 px-4 sm:px-6" style={{ scrollBehavior: 'smooth' }}>
           <SortableList
             items={quoteData.rows}
@@ -2908,8 +3224,18 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '95px', minWidth: '95px' }}>
                   Job #
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '100px', minWidth: '100px' }}>
-                  Product Code
+                <th
+                  className="text-left py-2 px-2 font-medium cursor-pointer hover:bg-gray-50 select-none"
+                  style={{ color: '#263c56', width: '100px', minWidth: '100px' }}
+                  onClick={() => handleSort('productCode')}
+                  title="Click to sort by Product Code"
+                >
+                  <span className="flex items-center gap-1">
+                    Product Code
+                    {sortConfig.field === 'productCode' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '136px', minWidth: '136px' }}>
                   Image
@@ -2917,14 +3243,44 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                 <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '136px', minWidth: '136px' }}>
                   Fabric
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '380px', minWidth: '300px', maxWidth: '400px' }}>
-                  Description
+                <th
+                  className="text-left py-2 px-2 font-medium cursor-pointer hover:bg-gray-50 select-none"
+                  style={{ color: '#263c56', width: '380px', minWidth: '300px', maxWidth: '400px' }}
+                  onClick={() => handleSort('productName')}
+                  title="Click to sort by Description"
+                >
+                  <span className="flex items-center gap-1">
+                    Description
+                    {sortConfig.field === 'productName' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '160px', minWidth: '140px' }}>
-                  Vendor
+                <th
+                  className="text-left py-2 px-2 font-medium cursor-pointer hover:bg-gray-50 select-none"
+                  style={{ color: '#263c56', width: '160px', minWidth: '140px' }}
+                  onClick={() => handleSort('vendor')}
+                  title="Click to sort by Vendor"
+                >
+                  <span className="flex items-center gap-1">
+                    Vendor
+                    {sortConfig.field === 'vendor' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
-                <th className="text-left py-2 px-2 font-medium" style={{ color: '#263c56', width: '180px', minWidth: '160px' }}>
-                  Category
+                <th
+                  className="text-left py-2 px-2 font-medium cursor-pointer hover:bg-gray-50 select-none"
+                  style={{ color: '#263c56', width: '180px', minWidth: '160px' }}
+                  onClick={() => handleSort('category')}
+                  title="Click to sort by Category"
+                >
+                  <span className="flex items-center gap-1">
+                    Category
+                    {sortConfig.field === 'category' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
                 {/* Internal pricing columns */}
                 <th className="text-center py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '95px', minWidth: '95px' }}>
@@ -2942,8 +3298,18 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '100px', minWidth: '100px' }}>
                   Exch Rate
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}>
-                  Margin %
+                <th
+                  className="text-right py-2 px-2 font-medium cursor-pointer hover:bg-amber-100 select-none"
+                  style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '70px', minWidth: '70px' }}
+                  onClick={() => handleSort('margin')}
+                  title="Click to sort by Margin %"
+                >
+                  <span className="flex items-center justify-end gap-1">
+                    Margin %
+                    {sortConfig.field === 'margin' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#92400e', backgroundColor: '#fef3c7', width: '85px', minWidth: '85px' }}>
                   Margin {sellCurrencySymbol}
@@ -3046,11 +3412,31 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                   </>
                 )}
                 {/* Client-facing columns */}
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#285742', width: '90px', minWidth: '90px' }}>
-                  Unit Price
+                <th
+                  className="text-right py-2 px-2 font-medium cursor-pointer hover:bg-green-50 select-none"
+                  style={{ color: '#285742', width: '90px', minWidth: '90px' }}
+                  onClick={() => handleSort('unitPrice')}
+                  title="Click to sort by Unit Price"
+                >
+                  <span className="flex items-center justify-end gap-1">
+                    Unit Price
+                    {sortConfig.field === 'unitPrice' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
-                <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '60px', minWidth: '60px' }}>
-                  Qty
+                <th
+                  className="text-right py-2 px-2 font-medium cursor-pointer hover:bg-gray-50 select-none"
+                  style={{ color: '#263c56', width: '60px', minWidth: '60px' }}
+                  onClick={() => handleSort('quantity')}
+                  title="Click to sort by Quantity"
+                >
+                  <span className="flex items-center justify-end gap-1">
+                    Qty
+                    {sortConfig.field === 'quantity' && (
+                      <span className="text-blue-600">{sortConfig.direction === 'asc' ? '↑' : '↓'}</span>
+                    )}
+                  </span>
                 </th>
                 <th className="text-right py-2 px-2 font-medium" style={{ color: '#263c56', width: '95px', minWidth: '95px' }}>
                   Total
@@ -3059,14 +3445,29 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
               </tr>
             </thead>
             <tbody>
-              {quoteData.rows.map((row, index) => {
+              {/* Determine which rows to render based on filter/sort state */}
+              {(() => {
+                // When filtering or sorting is active, render sorted line items only
+                const isFilteredOrSorted = hasActiveFilters || sortConfig.field;
+                const rowsToRender: QuoteRow[] = isFilteredOrSorted
+                  ? sortedFilteredLineItems
+                  : quoteData.rows;
+
+                return rowsToRender.map((row, index) => {
                 const isFirst = index === 0;
-                const isLast = index === quoteData.rows.length - 1;
+                const isLast = index === rowsToRender.length - 1;
+
+                // Skip headings/subheadings when filtering or sorting
+                if (isFilteredOrSorted && row.type !== 'lineItem') {
+                  return null;
+                }
 
                 // Render HEADING row
                 if (row.type === 'heading') {
                   const isCollapsed = collapsedHeadings.has(row.id);
-                  const sectionItemCount = countSectionItems(index);
+                  // Need original index for countSectionItems
+                  const originalIndex = quoteData.rows.findIndex(r => r.id === row.id);
+                  const sectionItemCount = countSectionItems(originalIndex);
                   const shouldFocus = focusRowId === row.id;
                   return (
                     <SortableRow key={row.id} id={row.id} className="group">
@@ -3094,7 +3495,7 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                         {/* Insert menu */}
                         <InsertMenu
                           rowId={row.id}
-                          index={index}
+                          index={originalIndex}
                           isOpen={insertMenuOpenFor === row.id}
                           onToggle={setInsertMenuOpenFor}
                           onInsertHeading={insertHeadingBelow}
@@ -3104,10 +3505,10 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                         />
                         {/* Move controls - show on hover */}
                         <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button type="button" onClick={() => moveRow(index, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
+                          <button type="button" onClick={() => moveRow(originalIndex, 'up')} disabled={isFirst} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move up">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" /></svg>
                           </button>
-                          <button type="button" onClick={() => moveRow(index, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
+                          <button type="button" onClick={() => moveRow(originalIndex, 'down')} disabled={isLast} className="p-0.5 text-white/60 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed" title="Move down">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" /></svg>
                           </button>
                         </div>
@@ -3713,7 +4114,8 @@ export function QuoteForm({ projectId, jobId, quoteId }: QuoteFormProps) {
                     </td>
                   </SortableRow>
                 );
-              })}
+              });
+              })()}
             </tbody>
           </table>
           </SortableList>
