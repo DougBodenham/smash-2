@@ -38,6 +38,7 @@ export interface QuoteLineItem {
   description: string | null;
   productCode: string | null;
   vendorId: string | null;
+  vendorName: string | null;  // Display name like "V:12345 - Vendor Name"
   category: string | null;
   quantity: number;
 
@@ -191,6 +192,7 @@ export function useQuoteForJob(jobId: string | null, quoteId?: string | null) {
             description: li.description,
             productCode: li.product_code,
             vendorId: li.vendor_id,
+            vendorName: li.vendor_name,
             category: li.category,
             quantity: li.quantity,
             listPrice: li.list_price,
@@ -316,6 +318,7 @@ export function useQuoteForJob(jobId: string | null, quoteId?: string | null) {
           description: li.description,
           productCode: li.product_code,
           vendorId: li.vendor_id,
+          vendorName: li.vendor_name,
           category: li.category,
           quantity: li.quantity,
           listPrice: li.list_price,
@@ -538,6 +541,7 @@ export function useSaveLineItems() {
       if (item.description !== undefined) dbItem.description = item.description || null;
       if (item.productCode !== undefined) dbItem.product_code = item.productCode || null;
       if (item.vendorId !== undefined) dbItem.vendor_id = item.vendorId && isValidUUID(item.vendorId) ? item.vendorId : null;
+      if (item.vendorName !== undefined) dbItem.vendor_name = item.vendorName || null;
       if (item.category !== undefined) dbItem.category = item.category || null;
       if (item.quantity !== undefined) dbItem.quantity = typeof item.quantity === 'number' ? item.quantity : 1;
       if (item.listPrice !== undefined) dbItem.list_price = typeof item.listPrice === 'number' ? item.listPrice : 0;
@@ -652,6 +656,7 @@ export function useSaveLineItems() {
           description: item.description || null,
           product_code: item.productCode || null,
           vendor_id: item.vendorId && isValidUUID(item.vendorId) ? item.vendorId : null,
+          vendor_name: item.vendorName || null,
           category: item.category || null,
           quantity: typeof item.quantity === 'number' ? item.quantity : 1,
           list_price: typeof item.listPrice === 'number' ? item.listPrice : 0,
