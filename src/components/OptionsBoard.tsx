@@ -1,10 +1,45 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useOptionsBoard } from '@/hooks/useOptionsBoard';
 import { ProductOptionCard } from './ProductOptionCard';
 import type { BudgetItemWithOptions, PriceTier, ProductOptionInput } from '@/types/productOptions';
+
+// Types for PPTX export API
+interface ProductOptionExport {
+  tier: 'bronze' | 'silver' | 'gold';
+  productName: string;
+  manufacturer: string;
+  price: number;
+  imageUrl?: string | null;
+  description?: string;
+}
+
+interface ItemExport {
+  category: string;
+  code: string;
+  budgetPrice: number;
+  quantity: number;
+  options: ProductOptionExport[];
+}
+
+interface SectionExport {
+  name: string;
+  items: ItemExport[];
+}
+
+interface ExportData {
+  projectName: string;
+  clientName: string;
+  currency?: string;
+  meetingTitle?: string;
+  consultantName?: string;
+  consultantRole?: string;
+  consultantEmail?: string;
+  consultantPhone?: string;
+  sections: SectionExport[];
+}
 
 interface OptionsBoardProps {
   budgetId: string;
@@ -165,6 +200,8 @@ export function OptionsBoard({ budgetId }: OptionsBoardProps) {
     generateQuoteFromOptions,
   } = useOptionsBoard(budgetId);
 
+  const [exporting, setExporting] = useState(false);
+
   const completionStatus = useMemo(() => getCompletionStatus(), [getCompletionStatus]);
 
   // Group items by section and sort by section_sort_order
@@ -187,6 +224,94 @@ export function OptionsBoard({ budgetId }: OptionsBoardProps) {
   }, [budgetItems]);
 
   const allPreferredSelected = completionStatus.complete === completionStatus.total && completionStatus.total > 0;
+
+  // Export presentation handler
+  const handleExportPresentation = async () => {
+    if (!budget || sortedSections.length === 0) return;
+
+    setExporting(true);
+    try {
+      // Build export data from current state
+      const sections: SectionExport[] = sortedSections.map(([sectionName, items]) => ({
+        name: sectionName,
+        items: items.map((item): ItemExport => {
+          const options: ProductOptionExport[] = [];
+
+          // Build options array in order: bronze, silver, gold
+          const tiers: PriceTier[] = ['bronze', 'silver', 'gold'];
+          for (const tier of tiers) {
+            const opt = item.options[tier];
+            if (opt && opt.product_name) {
+              options.push({
+                tier,
+                productName: opt.product_name || '',
+                manufacturer: opt.manufacturer || '',
+                price: opt.unit_price || 0,
+                imageUrl: opt.image_url || null,
+                description: opt.description || undefined,
+              });
+            } else {
+              // Include empty option to maintain position
+              options.push({
+                tier,
+                productName: '',
+                manufacturer: '',
+                price: 0,
+                imageUrl: null,
+              });
+            }
+          }
+
+          return {
+            category: item.typology_name,
+            code: item.category || 'N/A',
+            budgetPrice: item.bronze_unit_price || item.silver_unit_price || item.gold_unit_price || 0,
+            quantity: item.quantity,
+            options,
+          };
+        }),
+      }));
+
+      const exportData: ExportData = {
+        projectName: budget.project_name || 'Project',
+        clientName: budget.project_name || 'Client', // Using project name as client for now
+        meetingTitle: 'Product Options Review',
+        consultantName: 'TFP Team',
+        consultantRole: 'Furniture Consultant',
+        consultantEmail: 'info@furniturepractice.com',
+        consultantPhone: '+44 (0) 207 278 8622',
+        sections,
+      };
+
+      // Call the API
+      const response = await fetch('/api/export-pptx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(exportData),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to generate presentation');
+      }
+
+      // Download the file
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${budget.project_name || 'Project'}_Product_Options.pptx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Export error:', err);
+      alert(err instanceof Error ? err.message : 'Failed to export presentation');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -287,15 +412,23 @@ export function OptionsBoard({ budgetId }: OptionsBoardProps) {
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={!allPreferredSelected}
+              onClick={handleExportPresentation}
+              disabled={exporting || sortedSections.length === 0}
               className="px-4 py-2 text-sm font-medium border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              title={allPreferredSelected ? 'Export presentation' : 'Select all preferred options first'}
+              title={sortedSections.length === 0 ? 'No items to export' : 'Export presentation'}
             >
               <span className="flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                Export Presentation
+                {exporting ? (
+                  <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                )}
+                {exporting ? 'Exporting...' : 'Export Presentation'}
               </span>
             </button>
             <button
