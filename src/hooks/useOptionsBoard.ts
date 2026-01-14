@@ -19,6 +19,7 @@ const db = supabase as any;
 interface BudgetInfo {
   id: string;
   project_id: string;
+  project_name: string;
   name: string;
   currency: string;
 }
@@ -46,11 +47,11 @@ export function useOptionsBoard(budgetId: string | null) {
     setError(null);
 
     try {
-      // Step 1: Fetch budget
+      // Step 1: Fetch budget with project name
       console.log('[useOptionsBoard] Step 1: Fetching budget for id:', budgetId);
       const { data: budgetData, error: budgetError } = await db
         .from('budgets')
-        .select('id, project_id, name, currency')
+        .select('id, project_id, name, currency, projects(name)')
         .eq('id', budgetId)
         .single();
 
@@ -67,8 +68,15 @@ export function useOptionsBoard(budgetId: string | null) {
         id: budgetData?.id,
         name: budgetData?.name,
         currency: budgetData?.currency,
+        project_name: budgetData?.projects?.name,
       });
-      setBudget(budgetData);
+      setBudget({
+        id: budgetData.id,
+        project_id: budgetData.project_id,
+        project_name: budgetData.projects?.name || 'Project',
+        name: budgetData.name,
+        currency: budgetData.currency,
+      });
 
       // Step 2: Fetch or create options board
       console.log('[useOptionsBoard] Step 2: Fetching options board for budget_id:', budgetId);
