@@ -1,5 +1,5 @@
 import { LivingBudgetBuilder } from '@/components/LivingBudgetBuilder';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/server';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -14,12 +14,13 @@ interface BudgetWithProject {
   } | null;
 }
 
-// Use any to bypass type checking for tables not yet in generated types
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const db = supabase as any;
-
 export default async function LivingBudgetPage({ params }: PageProps) {
   const { id } = await params;
+  const supabase = await createClient();
+
+  // Use any to bypass type checking for tables not yet in generated types
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any;
 
   // Fetch budget to get project info
   const { data: budget } = await db

@@ -1,14 +1,19 @@
 import { NextResponse } from 'next/server';
-import { supabase, testConnection } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/server';
 
 export async function GET() {
   try {
-    const connectionResult = await testConnection();
+    const supabase = await createClient();
 
-    // Also try to get the Supabase server time as a basic health check
+    // Try to get the Supabase server time as a basic health check
     const { data: timeData, error: timeError } = await supabase
       .rpc('now')
       .single();
+
+    const connectionResult = {
+      success: !timeError,
+      message: timeError ? `Database error: ${timeError.message}` : 'Connected to Supabase successfully'
+    };
 
     return NextResponse.json({
       status: connectionResult.success ? 'healthy' : 'unhealthy',

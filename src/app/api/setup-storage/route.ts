@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/server';
 
 interface BucketConfig {
   name: string;
@@ -43,6 +43,8 @@ const BUCKETS: BucketConfig[] = [
 
 export async function POST() {
   try {
+    const supabase = await createClient();
+
     // Check existing buckets
     const { data: buckets, error: listError } = await supabase.storage.listBuckets();
 
@@ -99,6 +101,8 @@ export async function POST() {
 
 export async function GET() {
   try {
+    const supabase = await createClient();
+
     // Check if buckets exist and get info
     const { data: buckets, error } = await supabase.storage.listBuckets();
 

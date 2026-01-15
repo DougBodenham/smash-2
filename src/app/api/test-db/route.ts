@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/server';
 
 export async function GET() {
   const results: {
@@ -11,6 +11,8 @@ export async function GET() {
   }[] = [];
 
   try {
+    const supabase = await createClient();
+
     // Step 1: Test basic connection
     const { data: connTest, error: connError } = await supabase
       .from('clients')
